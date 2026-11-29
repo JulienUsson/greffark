@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { findAgeCategory, priceFor, WEAPONS } from '../../shared/categories';
+import { api, formatPrice, type MyRegistration, type PublicData } from '../api';
+import { Brand, FaceBadge, StatusPill, useAsync } from '../components';
+
+export function Manage() {
+  const { token } = useParams();
+  const [search] = useSearchParams();
+  const pub = useAsync(() => api<PublicData>('/api/public'), []);
+  const reg = useAsync(() => api<MyRegistration>(`/api/registrations/${token}`), [token]);
+  const [busy, setBusy] = useState<number>();
+  const [error, setError] = useState<string>();
+
+  if (reg.error) {
+    return (
+      <main className="page">
+        <Brand />
+        <div className="alert error">{reg.error.message}</div>
+      </main>
+    );
+  }
+  if (!reg.data || !pub.data) {
+    return (
+      <main className="page">
+        <Brand />
+        <p>Chargement…</p>
+      </main>
+    );
+  }
+  const me = reg.data;
+  const { settings, departs } = pub.data;
+  const price = priceFor(me.ageCategory, settings.prices);
+  const active = me.entries.filter((e) => e.status !== 'cancelled');
+  const confirmed = me.entries.filter((e) => e.status === 'confirmed').length;
+  const others = departs.filter((d) => !active.some((e) => e.departId === d.id));
+
+  const act = async (departId: number, method: 'POST' | 'DELETE') => {
+    if (method === 'DELETE' && !confirm('Annuler votre inscription à ce départ ?')) return;
+    setBusy(departId);
+    setError(undefined);
+    try {
+      reg.setData(await api<MyRegistration>(`/api/registrations/${token}/departs/${departId}`, { method }));
+      pub.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  return (
+    <main className="page">
+      <Brand />
+      <h1>{settings.name}</h1>
+      <p className="subtitle">{[settings.dates, settings.location].filter(Boolean).join(' · ')}</p>
+      {search.get('nouveau') && (
+        <div className="alert success">Inscription enregistrée. Un email de confirmation vous a été envoyé avec le lien vers cette page.</div>
+      )}
+      {error && <div className="alert error">{error}</div>}
+      <div className="card">
+        <h2>
+          {me.lastName.toUpperCase()} {me.firstName}
+        </h2>
+        <p>
+          Licence {me.licence} · {me.club}
+          <br />
+          {WEAPONS.find((w) => w.code === me.weapon)?.label}, {findAgeCategory(me.ageCategory)?.label} {me.sex === 'F' ? 'femme' : 'homme'} ·{' '}
+          <FaceBadge face={me.face} />
+        </p>
+      </div>
+      <div className="card">
+        <h2>Vos départs</h2>
+        {active.length === 0 && <p>Vous n'êtes inscrit à aucun départ.</p>}
+        <div className="departs">
+          {active.map((e) => (
+            <div key={e.departId} className="depart" style={{ cursor: 'default' }}>
+              <span className="label" style={{ gridColumn: '1 / 3' }}>
+                {e.label} <StatusPill status={e.status} />
+              </span>
+              <span className="status" style={{ gridColumn: '1 / 3' }}>
+                <button className="danger small" disabled={busy !== undefined} onClick={() => act(e.departId, 'DELETE')}>
+                  Annuler ce départ
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+        {active.some((e) => e.status === 'waiting') && (
+          <p className="hint">Si une place se libère pour votre blason, vous serez inscrit automatiquement et prévenu par email.</p>
+        )}
+      </div>
+      {settings.registrationOpen && others.length > 0 && (
+        <div className="card">
+          <h2>Ajouter un départ</h2>
+          <div className="departs">
+            {others.map((d) => {
+              const left = d.remaining[me.face];
+              return (
+                <div key={d.id} className="depart" style={{ cursor: 'default' }}>
+                  <span className="label" style={{ gridColumn: '1 / 3' }}>
+                    {d.label}{' '}
+                    {left > 0 ? <span className="pill ok">{left} place{left > 1 ? 's' : ''}</span> : <span className="pill warn">Liste d'attente</span>}
+                  </span>
+                  <span className="status" style={{ gridColumn: '1 / 3' }}>
+                    <button className="secondary small" disabled={busy !== undefined} onClick={() => act(d.id, 'POST')}>
+                      {left > 0 ? "M'inscrire" : "Me mettre en liste d'attente"}
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <div className="card summary">
+        <div>
+          <div className="hint">À régler au greffe le jour du concours</div>
+          <div className="total">{price === null ? 'Tarif à préciser' : formatPrice(price * confirmed)}</div>
+        </div>
+      </div>
+    </main>
+  );
+}

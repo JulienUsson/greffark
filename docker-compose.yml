@@ -1,0 +1,25 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: greffark
+      POSTGRES_PASSWORD: greffark
+      POSTGRES_DB: greffark
+    ports:
+      - "5432:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+  app:
+    build: .
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgres://greffark:greffark@db:5432/greffark
+      ADMIN_PASSWORD: change-moi
+      SESSION_SECRET: une-longue-chaine-aleatoire
+      PUBLIC_URL: http://localhost:3000
+      MAIL_FROM: Concours <inscriptions@example.org>
+    ports:
+      - "3000:3000"
+volumes:
+  db:

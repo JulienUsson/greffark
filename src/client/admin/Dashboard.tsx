@@ -1,0 +1,52 @@
+import { FACES } from '../../shared/buttes';
+import { FACE_LABELS } from '../../shared/categories';
+import type { Overview } from '../api';
+
+export function Dashboard({ data }: { data: Overview }) {
+  const archers = new Set(data.entries.map((e) => e.archer.id)).size;
+  return (
+    <>
+      <p>
+        <span className="big">{archers}</span> archer{archers > 1 ? 's' : ''} inscrit{archers > 1 ? 's' : ''} sur l'ensemble des départs.
+      </p>
+      <div className="stats">
+        {data.departs.map((d) => (
+          <div key={d.id} className="card">
+            <h3>{d.label}</h3>
+            <div>
+              <span className="big">{d.confirmed}</span> inscrits
+              {d.waiting > 0 && (
+                <>
+                  {' '}
+                  · <span className="pill warn">{d.waiting} en attente</span>
+                </>
+              )}
+            </div>
+            <div className="hint">
+              {d.buttesUsed} / {d.buttes} buttes utilisées
+            </div>
+            <div className="remaining">
+              <strong>Places restantes</strong>
+              <span />
+              {FACES.map((f) => (
+                <Row key={f} label={FACE_LABELS[f]} value={d.remaining[f]} />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="hint">
+        Les places restantes ne s'additionnent pas : une place en 40 cm et une place en trispot peuvent être la même demi-butte.
+      </p>
+    </>
+  );
+}
+
+function Row({ label, value }: { label: string; value: number }) {
+  return (
+    <>
+      <span>{label}</span>
+      <span className={value === 0 ? 'pill muted' : 'pill ok'}>{value}</span>
+    </>
+  );
+}
