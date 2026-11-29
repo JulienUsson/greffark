@@ -1,0 +1,105 @@
+import type { FaceCounts } from '../shared/buttes';
+import type { Face } from '../shared/categories';
+
+export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
+
+export type PublicSettings = {
+  name: string;
+  location: string;
+  dates: string;
+  info: string;
+  registrationOpen: boolean;
+  prices: { youth: number | null; adult: number | null; beginner: number | null };
+};
+
+export type PublicDepart = { id: number; label: string; remaining: FaceCounts; waiting: number };
+
+export type PublicData = { settings: PublicSettings; departs: PublicDepart[] };
+
+export type MyRegistration = {
+  licence: string;
+  lastName: string;
+  firstName: string;
+  sex: 'F' | 'H';
+  club: string;
+  weapon: string;
+  ageCategory: string;
+  trispot: boolean;
+  face: Face;
+  email: string;
+  entries: { departId: number; label: string; status: EntryStatus }[];
+};
+
+export type Settings = PublicSettings & { priceYouth: number | null; priceAdult: number | null; priceBeginner: number | null };
+
+export type AdminDepart = {
+  id: number;
+  position: number;
+  label: string;
+  buttes: number;
+  confirmed: number;
+  waiting: number;
+  buttesUsed: number;
+  remaining: FaceCounts;
+};
+
+export type AdminEntry = {
+  id: string;
+  departId: number;
+  status: EntryStatus;
+  createdAt: string;
+  archer: {
+    id: string;
+    licence: string;
+    lastName: string;
+    firstName: string;
+    sex: string;
+    club: string;
+    weapon: string;
+    ageCategory: string;
+    face: Face;
+    email: string;
+    phone: string;
+  };
+};
+
+export type Overview = { settings: Settings; departs: AdminDepart[]; entries: AdminEntry[] };
+
+export type Plan = {
+  depart: { id: number; label: string; buttes: number };
+  buttes: {
+    butte: number;
+    kind: string;
+    positions: { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
+  }[];
+  monoClub: number;
+  overflow: boolean;
+};
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await fetch(path, {
+    method: init.method ?? 'GET',
+    headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    credentials: 'same-origin',
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, data.error ?? `Erreur ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function formatPrice(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return 'tarif à préciser';
+  return `${(cents / 100).toFixed(2).replace('.', ',').replace(',00', '')} €`;
+}
