@@ -77,15 +77,35 @@ function spread(n: number, units: number): number[] {
   return Array.from({ length: units }, (_, i) => base + (i < n % units ? 1 : 0));
 }
 
+function rotationBalancer() {
+  let ab = 0;
+  let cd = 0;
+  return (size: number, abLetters: Letter[], cdLetters: Letter[]): Letter[] => {
+    let bestK = 0;
+    let bestGap = Infinity;
+    for (let k = Math.min(size, abLetters.length); k >= Math.max(0, size - cdLetters.length); k--) {
+      const gap = Math.abs(ab + k - (cd + size - k));
+      if (gap < bestGap) {
+        bestGap = gap;
+        bestK = k;
+      }
+    }
+    ab += bestK;
+    cd += size - bestK;
+    return [...abLetters.slice(0, bestK), ...cdLetters.slice(0, size - bestK)];
+  };
+}
+
 export function layout(counts: FaceCounts, allocation = minimalAllocation(counts), firstButte = 1): Record<Face, Slot[]> {
   const slots: Record<Face, Slot[]> = { '80': [], '60': [], '40': [], TCL: [], TCO: [] };
+  const lettersFor = rotationBalancer();
   let butte = firstButte;
   for (const [f, units] of [
     ['80', allocation.b80],
     ['60', allocation.b60],
   ] as const) {
     for (const size of spread(counts[f], units)) {
-      for (const letter of LETTERS.slice(0, size)) slots[f].push({ butte, letter });
+      for (const letter of lettersFor(size, ['A', 'B'], ['C', 'D'])) slots[f].push({ butte, letter });
       butte++;
     }
   }
@@ -93,7 +113,8 @@ export function layout(counts: FaceCounts, allocation = minimalAllocation(counts
   const tri: Slot[] = [];
   halfSizes.forEach((size, h) => {
     const b = butte + Math.floor(h / 2);
-    for (const letter of (h % 2 === 0 ? LEFT_HALF : RIGHT_HALF).slice(0, size)) (h < allocation.h40 ? slots['40'] : tri).push({ butte: b, letter });
+    const [abLetter, cdLetter] = h % 2 === 0 ? LEFT_HALF : RIGHT_HALF;
+    for (const letter of lettersFor(size, [abLetter!], [cdLetter!])) (h < allocation.h40 ? slots['40'] : tri).push({ butte: b, letter });
   });
   slots.TCL = tri.slice(0, counts.TCL);
   slots.TCO = tri.slice(counts.TCL);

@@ -30,6 +30,7 @@ Pour le plan des cibles :
 - en priorité, aucune cible ne doit avoir uniquement des archers d'un même club (ni un archer seul) ; les cibles où c'est impossible sont signalées (pas assez d'archers d'autres clubs avec ce blason) ;
 - les cibles sont remplies jusqu'à 4 archers (15 cibles = 60 archers par départ), avec au moins 2 archers par cible pour la marque et la contre-marque, et le moins de cibles possible ;
 - les archers sont répartis équitablement dans chaque zone de blason ;
+- les passages AB et CD ont le même nombre d'archers à un près sur tout le départ : sur une cible incomplète, les places sont réparties entre AB et CD ;
 - les cibles occupées sont regroupées à droite : les cibles vides sont à gauche.
 
 Les codes de catégories et de blasons suivent le module « Règlement français » d'Ianseo (`Modules/Sets/FR`).

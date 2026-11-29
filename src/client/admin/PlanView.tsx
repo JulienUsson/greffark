@@ -41,6 +41,11 @@ function PlanGrid({ plan }: { plan: Plan }) {
       <h2>
         {plan.depart.label} — {plan.buttes.length} / {plan.depart.buttes} cibles occupées
       </h2>
+      {plan.buttes.length > 0 && (
+        <p className="hint">
+          Passage AB : {plan.rotations.ab} archers · passage CD : {plan.rotations.cd} archers
+        </p>
+      )}
       {plan.overflow && (
         <div className="alert error">Ce départ dépasse le nombre de cibles : augmentez le nombre de cibles ou annulez des inscriptions.</div>
       )}

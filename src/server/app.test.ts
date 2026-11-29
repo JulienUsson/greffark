@@ -197,5 +197,7 @@ describe('administration', () => {
     const plan = await (await app.request(`/api/admin/plan/${departIds[0]}`, { headers: { Cookie: cookie } })).json();
     expect(plan.buttes.map((b: { butte: number; kind: string }) => `${b.butte}:${b.kind}`)).toEqual(['14:80', '15:mixte']);
     expect(plan.overflow).toBe(false);
+    expect(plan.rotations.ab + plan.rotations.cd).toBe(3);
+    expect(Math.abs(plan.rotations.ab - plan.rotations.cd)).toBeLessThanOrEqual(1);
   });
 });

@@ -92,6 +92,7 @@ export type Plan = {
   }[];
   monoClub: number;
   overflow: boolean;
+  rotations: { ab: number; cd: number };
 };
 
 export class ApiError extends Error {
