@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { butteKinds, buttesNeeded, emptyCounts, fits, layout, place, remainingPlaces, type FaceCounts, type PlacedArcher } from './buttes';
+import { butteKinds, buttesNeeded, countFaces, emptyCounts, fits, layout, place, remainingPlaces, type FaceCounts, type PlacedArcher } from './buttes';
 import type { Face } from './categories';
 
 const counts = (c: Partial<FaceCounts>): FaceCounts => ({ ...emptyCounts(), ...c });
@@ -64,43 +64,60 @@ describe('layout', () => {
 });
 
 describe('place', () => {
-  it('donne une place unique à chaque archer, du bon blason', () => {
+  const labelOf = (p: ReturnType<typeof place>, id: string) => `${p.slots.get(id)!.butte}${p.slots.get(id)!.letter}`;
+  const byButte = (p: ReturnType<typeof place>, list: PlacedArcher[]) => {
+    const map = new Map<number, PlacedArcher[]>();
+    for (const a of list) {
+      const b = p.slots.get(a.id)!.butte;
+      map.set(b, [...(map.get(b) ?? []), a]);
+    }
+    return map;
+  };
+
+  it('donne une place unique à chaque archer et range les blasons de gauche à droite, cibles vides à gauche', () => {
     const list = archers([
       ['80', 'A', 3],
-      ['60', 'B', 5],
-      ['40', 'C', 21],
-      ['TCL', 'D', 3],
-      ['TCO', 'E', 9],
+      ['80', 'B', 2],
+      ['60', 'B', 3],
+      ['60', 'C', 3],
+      ['40', 'C', 10],
+      ['40', 'D', 11],
+      ['TCL', 'D', 2],
+      ['TCL', 'A', 1],
+      ['TCO', 'E', 5],
+      ['TCO', 'A', 4],
     ]);
-    const { slots, buttes } = place(list, 15);
-    const labels = list.map((a) => `${slots.get(a.id)!.butte}${slots.get(a.id)!.letter}`);
-    expect(new Set(labels).size).toBe(list.length);
-    const expected = layout(counts({ '80': 3, '60': 5, '40': 21, TCL: 3, TCO: 9 }));
-    for (const a of list) {
-      const s = slots.get(a.id)!;
-      expect(expected[a.face].some((e) => e.butte === s.butte && e.letter === s.letter)).toBe(true);
-    }
-    expect(buttes).toBe(12);
+    const p = place(list, 15);
+    expect(new Set(list.map((a) => labelOf(p, a.id))).size).toBe(list.length);
+    const buttes = (face: Face) => list.filter((a) => a.face === face).map((a) => p.slots.get(a.id)!.butte);
+    expect(Math.max(...buttes('80'))).toBeLessThan(Math.min(...buttes('60')));
+    expect(Math.max(...buttes('60'))).toBeLessThan(Math.min(...buttes('40')));
+    expect(Math.max(...buttes('40'))).toBeLessThanOrEqual(Math.min(...buttes('TCL')));
+    expect(Math.max(...buttes('TCL'))).toBeLessThanOrEqual(Math.min(...buttes('TCO')));
+    const used = [...byButte(p, list).keys()];
+    expect(Math.max(...used)).toBe(15);
+    expect(Math.min(...used)).toBe(15 - p.buttes + 1);
+    expect(p.monoClub).toBe(0);
   });
 
-  it('sépare les clubs quand c’est possible', () => {
-    const list = archers([
-      ['40', 'HOTE', 4],
-      ['40', 'VOISIN', 4],
-      ['40', 'AUTRE1', 4],
-      ['40', 'AUTRE2', 4],
-    ]);
-    expect(place(list, 15).conflicts).toBe(0);
-  });
-
-  it('atteint le minimum de conflits sur le nombre minimal de buttes quand un club est trop nombreux', () => {
+  it('ne laisse aucune cible d’un seul club quand les autres clubs suffisent', () => {
     const list = archers([
       ['40', 'HOTE', 10],
       ['40', 'VOISIN', 6],
     ]);
-    const { conflicts, buttes } = place(list, 15);
-    expect(buttes).toBe(4);
-    expect(conflicts).toBe(10);
+    const p = place(list, 15);
+    expect(p.monoClub).toBe(0);
+    for (const group of byButte(p, list).values()) expect(new Set(group.map((a) => a.club)).size).toBeGreaterThan(1);
+  });
+
+  it('signale les cibles d’un seul club quand c’est inévitable, sans gaspiller de cibles', () => {
+    const list = archers([
+      ['80', 'HOTE', 6],
+      ['80', 'VOISIN', 1],
+    ]);
+    const p = place(list, 15);
+    expect(p.buttes).toBe(2);
+    expect(p.monoClub).toBe(1);
   });
 
   it('refuse un départ trop plein', () => {
@@ -117,5 +134,19 @@ describe('place', () => {
     const a = place(list, 15).slots;
     const b = place([...list].reverse(), 15).slots;
     for (const archer of list) expect(a.get(archer.id)).toEqual(b.get(archer.id));
+  });
+
+  it('reste rapide pour un départ plein', () => {
+    const clubs = ['HOTE', 'HOTE', 'HOTE', 'V1', 'V2', 'V3', 'V4', 'V5'];
+    const faces: Face[] = ['80', '60', '40', '40', '40', 'TCL', 'TCO', 'TCO'];
+    const list: PlacedArcher[] = Array.from({ length: 60 }, (_, i) => ({ id: `a${String(i).padStart(3, '0')}`, club: clubs[(i * 7) % 8]!, face: faces[(i * 5) % 8]! }));
+    const counts = countFaces(list);
+    while (!fits(counts, 15)) {
+      const removed = list.pop()!;
+      counts[removed.face]--;
+    }
+    const start = performance.now();
+    place(list, 15);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });

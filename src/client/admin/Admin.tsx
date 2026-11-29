@@ -11,7 +11,7 @@ import { SettingsForm } from './SettingsForm';
 const TABS = [
   ['dashboard', 'Tableau de bord'],
   ['entries', 'Inscrits'],
-  ['plan', 'Plan des buttes'],
+  ['plan', 'Plan des cibles'],
   ['settings', 'Paramètres'],
   ['exports', 'Exports'],
 ] as const;

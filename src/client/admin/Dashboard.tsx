@@ -23,7 +23,7 @@ export function Dashboard({ data }: { data: Overview }) {
               )}
             </div>
             <div className="hint">
-              {d.buttesUsed} / {d.buttes} buttes utilisées
+              {d.buttesUsed} / {d.buttes} cibles utilisées
             </div>
             <div className="remaining">
               <strong>Places restantes</strong>
@@ -36,7 +36,7 @@ export function Dashboard({ data }: { data: Overview }) {
         ))}
       </div>
       <p className="hint">
-        Les places restantes ne s'additionnent pas : une place en 40 cm et une place en trispot peuvent être la même demi-butte.
+        Les places restantes ne s'additionnent pas : une place en 40 cm et une place en trispot peuvent être la même moitié de cible.
       </p>
     </>
   );

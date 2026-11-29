@@ -122,7 +122,7 @@ export type PlanButte = {
   positions: { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
 };
 
-export type DepartPlan = { depart: Depart; buttes: PlanButte[]; conflicts: number; overflow: boolean };
+export type DepartPlan = { depart: Depart; buttes: PlanButte[]; monoClub: number; overflow: boolean };
 
 export async function departPlan(db: Db, departId: number): Promise<DepartPlan> {
   const [depart] = await db.select().from(departs).where(eq(departs.id, departId));
@@ -130,7 +130,7 @@ export async function departPlan(db: Db, departId: number): Promise<DepartPlan> 
   const confirmed = await departEntries(db, departId, 'confirmed');
   const counts = countsOf(confirmed);
   const overflow = !fits(counts, depart.buttes);
-  const { slots, conflicts } = place(confirmedPlacement(confirmed), overflow ? Number.MAX_SAFE_INTEGER : depart.buttes);
+  const { slots, monoClub } = place(confirmedPlacement(confirmed), overflow ? buttesNeeded(counts) : depart.buttes);
   const byButte = new Map<number, PlanButte>();
   for (const { entry, archer } of confirmed) {
     const slot = slots.get(entry.id)!;
@@ -152,7 +152,7 @@ export async function departPlan(db: Db, departId: number): Promise<DepartPlan> 
     const faces = new Set(b.positions.map((p) => p.face));
     b.kind = faces.has('80') ? '80' : faces.has('60') ? '60' : faces.has('40') && faces.size > 1 ? 'mixte' : faces.has('40') ? '40' : 'trispot';
   }
-  return { depart, buttes, conflicts, overflow };
+  return { depart, buttes, monoClub, overflow };
 }
 
 export async function ianseoEntries(db: Db): Promise<IanseoEntry[]> {

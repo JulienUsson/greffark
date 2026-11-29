@@ -72,7 +72,7 @@ export type Plan = {
     kind: string;
     positions: { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
   }[];
-  conflicts: number;
+  monoClub: number;
   overflow: boolean;
 };
 

@@ -146,21 +146,21 @@ describe('administration', () => {
       '##SESSION##\t1\tDépart 1\t15',
       '##SESSION##\t2\tDépart 2\t15',
       '##SESSION##\t3\tDépart 3\t15',
-      '111111A\t1\tCL\tS1H\t1A\t1\t1\t1\t1\t1\tDupont\tJean\t0',
-      '222222B\t1\tCO\tS1H\t1C\t1\t1\t1\t1\t1\tDupont\tJean\t0',
-      '333333C\t2\tCL\tU13H\t1A\t1\t1\t1\t1\t1\tDupont\tJean\t0',
+      '111111A\t1\tCL\tS1H\t15A\t1\t1\t1\t1\t1\tDupont\tJean\t0',
+      '222222B\t1\tCO\tS1H\t15C\t1\t1\t1\t1\t1\tDupont\tJean\t0',
+      '333333C\t2\tCL\tU13H\t15A\t1\t1\t1\t1\t1\tDupont\tJean\t0',
       '##TARGET##\t111111A\tCL\tS1H\t1',
       '',
     ]);
   });
 
-  it('donne le plan des buttes d’un départ', async () => {
+  it('donne le plan des cibles d’un départ, cibles vides à gauche', async () => {
     await register({ ageCategory: 'U11', club: 'Club A' });
     await register({ ageCategory: 'S2', club: 'Club B' });
     await register({ weapon: 'CO', club: 'Club C' });
     const cookie = await adminCookie();
     const plan = await (await app.request(`/api/admin/plan/${departIds[0]}`, { headers: { Cookie: cookie } })).json();
-    expect(plan.buttes.map((b: { butte: number; kind: string }) => `${b.butte}:${b.kind}`)).toEqual(['1:80', '2:mixte']);
+    expect(plan.buttes.map((b: { butte: number; kind: string }) => `${b.butte}:${b.kind}`)).toEqual(['14:80', '15:mixte']);
     expect(plan.overflow).toBe(false);
   });
 });

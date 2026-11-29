@@ -55,21 +55,46 @@ export function remainingPlaces(counts: FaceCounts, buttes: number): FaceCounts 
   return out;
 }
 
-export function layout(counts: FaceCounts): Record<Face, Slot[]> {
+export type Allocation = { b80: number; b60: number; h40: number; hTri: number };
+
+export function minimalAllocation(counts: FaceCounts): Allocation {
+  const { h40, hTri } = halves(counts);
+  return {
+    b80: Math.ceil(counts['80'] / ARCHERS_PER_FULL_BUTTE),
+    b60: Math.ceil(counts['60'] / ARCHERS_PER_FULL_BUTTE),
+    h40,
+    hTri,
+  };
+}
+
+export function allocationButtes(a: Allocation): number {
+  return a.b80 + a.b60 + Math.ceil((a.h40 + a.hTri) / 2);
+}
+
+function spread(n: number, units: number): number[] {
+  if (units === 0) return [];
+  const base = Math.floor(n / units);
+  return Array.from({ length: units }, (_, i) => base + (i < n % units ? 1 : 0));
+}
+
+export function layout(counts: FaceCounts, allocation = minimalAllocation(counts), firstButte = 1): Record<Face, Slot[]> {
   const slots: Record<Face, Slot[]> = { '80': [], '60': [], '40': [], TCL: [], TCO: [] };
-  let butte = 1;
-  for (const f of FULL_BUTTE_FACES) {
-    const n = Math.ceil(counts[f] / ARCHERS_PER_FULL_BUTTE);
-    for (let i = 0; i < n; i++, butte++) {
-      for (const letter of LETTERS) slots[f].push({ butte, letter });
+  let butte = firstButte;
+  for (const [f, units] of [
+    ['80', allocation.b80],
+    ['60', allocation.b60],
+  ] as const) {
+    for (const size of spread(counts[f], units)) {
+      for (const letter of LETTERS.slice(0, size)) slots[f].push({ butte, letter });
+      butte++;
     }
   }
-  const { h40, hTri } = halves(counts);
+  const halfSizes = [...spread(counts['40'], allocation.h40), ...spread(counts.TCL + counts.TCO, allocation.hTri)];
   const tri: Slot[] = [];
-  for (let h = 0; h < h40 + hTri; h++) {
+  halfSizes.forEach((size, h) => {
     const b = butte + Math.floor(h / 2);
-    for (const letter of h % 2 === 0 ? LEFT_HALF : RIGHT_HALF) (h < h40 ? slots['40'] : tri).push({ butte: b, letter });
-  }
+    for (const letter of (h % 2 === 0 ? LEFT_HALF : RIGHT_HALF).slice(0, size)) (h < allocation.h40 ? slots['40'] : tri).push({ butte: b, letter });
+  });
   slots.TCL = tri.slice(0, counts.TCL);
   slots.TCO = tri.slice(counts.TCL);
   return slots;
@@ -93,26 +118,26 @@ export function butteKinds(counts: FaceCounts): ButteKind[] {
     });
 }
 
-function clubConflicts(occupants: Map<number, PlacedArcher[]>): number {
-  let n = 0;
-  for (const archers of occupants.values()) {
-    const perClub = new Map<string, number>();
-    for (const a of archers) perClub.set(a.club, (perClub.get(a.club) ?? 0) + 1);
-    for (const k of perClub.values()) n += (k * (k - 1)) / 2;
-  }
-  return n;
+function butteScore(archers: PlacedArcher[]): { monoClub: number; pairs: number } {
+  const perClub = new Map<string, number>();
+  for (const a of archers) perClub.set(a.club, (perClub.get(a.club) ?? 0) + 1);
+  let pairs = 0;
+  for (const k of perClub.values()) pairs += (k * (k - 1)) / 2;
+  return { monoClub: perClub.size === 1 ? 1 : 0, pairs };
 }
 
-export type Placement = {
+const weight = (s: { monoClub: number; pairs: number }) => s.monoClub * 1_000_000 + s.pairs;
+
+type Evaluation = {
   slots: Map<string, Slot>;
-  conflicts: number;
+  monoClub: number;
   buttes: number;
+  pairs: number;
 };
 
-export function place(archers: PlacedArcher[], buttes: number): Placement {
-  const counts = countFaces(archers);
-  if (!fits(counts, buttes)) throw new Error('Le départ dépasse le nombre de buttes disponibles');
-  const slotsByFace = layout(counts);
+function evaluate(archers: PlacedArcher[], counts: FaceCounts, allocation: Allocation, totalButtes: number): Evaluation {
+  const used = allocationButtes(allocation);
+  const slotsByFace = layout(counts, allocation, totalButtes - used + 1);
   const slots = new Map<string, Slot>();
   const occupants = new Map<number, PlacedArcher[]>();
   const on = (butte: number) => occupants.get(butte) ?? [];
@@ -126,8 +151,7 @@ export function place(archers: PlacedArcher[], buttes: number): Placement {
       let best = 0;
       let bestScore = Infinity;
       free.forEach((s, i) => {
-        const sameClub = on(s.butte).filter((o) => o.club === a.club).length;
-        const score = sameClub * 1_000_000 + on(s.butte).length * 1000 + i;
+        const score = on(s.butte).filter((o) => o.club === a.club).length * 1_000_000 + on(s.butte).length * 1000 + i;
         if (score < bestScore) {
           bestScore = score;
           best = i;
@@ -139,10 +163,6 @@ export function place(archers: PlacedArcher[], buttes: number): Placement {
       occupants.set(slot.butte, [...on(slot.butte), a]);
     }
   }
-  const swapInPlace = (x: PlacedArcher, y: PlacedArcher, bx: number, by: number) => {
-    occupants.set(bx, on(bx).map((o) => (o.id === x.id ? y : o)));
-    occupants.set(by, on(by).map((o) => (o.id === y.id ? x : o)));
-  };
   let improved = true;
   while (improved) {
     improved = false;
@@ -152,19 +172,64 @@ export function place(archers: PlacedArcher[], buttes: number): Placement {
         const sx = slots.get(x.id)!;
         const sy = slots.get(y.id)!;
         if (sx.butte === sy.butte) continue;
-        const before = clubConflicts(occupants);
-        swapInPlace(x, y, sx.butte, sy.butte);
-        if (clubConflicts(occupants) < before) {
+        const bx = on(sx.butte);
+        const by = on(sy.butte);
+        const nx = bx.map((o) => (o.id === x.id ? y : o));
+        const ny = by.map((o) => (o.id === y.id ? x : o));
+        if (weight(butteScore(nx)) + weight(butteScore(ny)) < weight(butteScore(bx)) + weight(butteScore(by))) {
+          occupants.set(sx.butte, nx);
+          occupants.set(sy.butte, ny);
           slots.set(x.id, sy);
           slots.set(y.id, sx);
           improved = true;
-        } else {
-          swapInPlace(y, x, sx.butte, sy.butte);
         }
       }
     }
   }
-  return { slots, conflicts: clubConflicts(occupants), buttes: buttesNeeded(counts) };
+  let monoClub = 0;
+  let pairs = 0;
+  for (const list of occupants.values()) {
+    const s = butteScore(list);
+    monoClub += s.monoClub;
+    pairs += s.pairs;
+  }
+  return { slots, monoClub, buttes: used, pairs };
+}
+
+const better = (a: Evaluation, b: Evaluation) => {
+  for (const k of ['monoClub', 'buttes', 'pairs'] as const) {
+    if (a[k] !== b[k]) return a[k] < b[k];
+  }
+  return false;
+};
+
+export type Placement = {
+  slots: Map<string, Slot>;
+  monoClub: number;
+  buttes: number;
+};
+
+export function place(archers: PlacedArcher[], buttes: number): Placement {
+  const counts = countFaces(archers);
+  if (!fits(counts, buttes)) throw new Error('Le départ dépasse le nombre de buttes disponibles');
+  const maxUnits: Allocation = { b80: counts['80'], b60: counts['60'], h40: counts['40'], hTri: counts.TCL + counts.TCO };
+  let allocation = minimalAllocation(counts);
+  let best = evaluate(archers, counts, allocation, buttes);
+  for (;;) {
+    let next: { allocation: Allocation; evaluation: Evaluation } | undefined;
+    for (const key of ['b80', 'b60', 'h40', 'hTri'] as const) {
+      for (const step of [1, 2]) {
+        const candidate = { ...allocation, [key]: allocation[key] + step };
+        if (candidate[key] > maxUnits[key] || allocationButtes(candidate) > buttes) continue;
+        const evaluation = evaluate(archers, counts, candidate, buttes);
+        if (better(evaluation, next?.evaluation ?? best)) next = { allocation: candidate, evaluation };
+      }
+    }
+    if (!next) break;
+    allocation = next.allocation;
+    best = next.evaluation;
+  }
+  return { slots: best.slots, monoClub: best.monoClub, buttes: best.buttes };
 }
 
 export function slotLabel(slot: Slot): string {

@@ -39,27 +39,26 @@ function PlanGrid({ plan }: { plan: Plan }) {
   return (
     <>
       <h2>
-        {plan.depart.label} — {plan.buttes.length} / {plan.depart.buttes} buttes
+        {plan.depart.label} — {plan.buttes.length} / {plan.depart.buttes} cibles occupées
       </h2>
       {plan.overflow && (
-        <div className="alert error">Ce départ dépasse le nombre de buttes : augmentez le nombre de buttes ou annulez des inscriptions.</div>
+        <div className="alert error">Ce départ dépasse le nombre de cibles : augmentez le nombre de cibles ou annulez des inscriptions.</div>
       )}
-      {plan.conflicts > 0 && (
-        <p className="hint">
-          {plan.conflicts} paire(s) d'archers d'un même club partagent une butte (club en rouge). Le placement les limite au mieux sans
-          mélanger les blasons et sans utiliser plus de buttes que nécessaire.
-        </p>
+      {plan.monoClub > 0 && (
+        <div className="alert warn">
+          {plan.monoClub} cible(s) n'ont que des archers d'un même club, ou un archer seul (en rouge) : il n'y a pas assez d'archers d'autres
+          clubs avec ce blason pour les mélanger. Ajustez à la main dans Ianseo si besoin.
+        </div>
       )}
       {plan.buttes.length === 0 && <p>Aucun inscrit confirmé sur ce départ.</p>}
       <div className="plan">
         {plan.buttes.map((b) => {
-          const clubs = new Map<string, number>();
-          for (const p of b.positions) clubs.set(normalizeClub(p.club), (clubs.get(normalizeClub(p.club)) ?? 0) + 1);
+          const monoClub = new Set(b.positions.map((p) => normalizeClub(p.club))).size === 1;
           const at = (letter: string) => b.positions.find((p) => p.letter === letter);
           const slot = (letter: string) => {
             const p = at(letter);
             return (
-              <div key={letter} className={`slot ${p && (clubs.get(normalizeClub(p.club)) ?? 0) > 1 ? 'conflict' : ''}`}>
+              <div key={letter} className={`slot ${p && monoClub ? 'conflict' : ''}`}>
                 <strong>{letter}</strong>{' '}
                 {p ? (
                   <>
@@ -78,7 +77,7 @@ function PlanGrid({ plan }: { plan: Plan }) {
           return (
             <section key={b.butte} className={`butte kind-${b.kind}`}>
               <header>
-                <span>Butte {b.butte}</span>
+                <span>Cible {b.butte}</span>
                 <span>{KIND_LABELS[b.kind]}</span>
               </header>
               <div className="halves">

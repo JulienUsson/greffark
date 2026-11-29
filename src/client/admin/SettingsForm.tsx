@@ -161,7 +161,7 @@ function DepartRow({
         <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} />
       </label>
       <label className="field">
-        <span>Buttes</span>
+        <span>Cibles</span>
         <input type="number" min={1} value={buttes} onChange={(e) => setButtes(e.target.value)} />
       </label>
       <div className="actions depart-actions">

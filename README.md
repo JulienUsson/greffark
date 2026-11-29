@@ -1,30 +1,34 @@
 # Greffark
 
-Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec plan des buttes automatique et export vers [I@nseo](https://ianseo.net).
+Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec plan des cibles automatique et export vers [I@nseo](https://ianseo.net).
 
 - Formulaire public : licence, arme, catégorie, blason (40 cm ou trispot quand c'est possible), un ou plusieurs départs.
-- Places restantes affichées **par départ et par blason**, calculées à partir des buttes réellement disponibles.
+- Places restantes affichées **par départ et par blason**, calculées à partir des cibles réellement disponibles.
 - Liste d'attente automatique : quand une place se libère, le premier archer en attente dont le blason rentre est inscrit et prévenu par email.
 - Paiement au greffe : l'appli affiche le montant (tarif jeune U11 à U21, adulte, débutant/découverte) mais n'encaisse rien.
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
-- Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des buttes imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
+- Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
 
 ## Règles de placement
 
-Une butte est divisée en deux moitiés (gauche : A et C, droite : B et D, tir en AB/CD).
+Une cible (butte) est divisée en deux moitiés (gauche : A et C, droite : B et D, tir en AB/CD).
 
 | Blason | Archers | Place |
 | --- | --- | --- |
-| 80 cm | Classique U11, débutants, découverte | Butte entière, 4 archers sur le même blason, tout à gauche |
-| 60 cm | Classique U13 et U15, arc nu U15 et U18 | Butte entière, 4 archers sur le même blason, à droite des 80 cm |
+| 80 cm | Classique U11, débutants, découverte | Cible entière, jusqu'à 4 archers sur le même blason, tout à gauche |
+| 60 cm | Classique U13 et U15, arc nu U15 et U18 | Cible entière, jusqu'à 4 archers sur le même blason, à droite des 80 cm |
 | 40 cm | Classique U18 à S3, arc nu U21 à S3 | Une moitié = 2 blasons |
 | Trispot classique | Les mêmes que le 40 cm, s'ils le choisissent | Une moitié = 2 trispots, à droite des 40 cm |
 | Trispot poulies | Tous les arcs à poulies | Une moitié = 2 trispots, tout à droite |
 
-Une moitié de butte ne mélange jamais 40 cm et trispot, donc il y a au plus une butte mixte (40 cm à gauche, trispot à droite). Un départ est complet pour un blason quand
-`buttes 80 + buttes 60 + ⌈(moitiés 40 + moitiés trispot) / 2⌉` dépasserait le nombre de buttes du départ.
+Une moitié de cible ne mélange jamais 40 cm et trispot, donc il y a au plus une cible mixte (40 cm à gauche, trispot à droite). Un départ est complet pour un blason quand
+`cibles 80 + cibles 60 + ⌈(moitiés 40 + moitiés trispot) / 2⌉` dépasserait le nombre de cibles du départ.
 
-Dans chaque zone, les archers d'un même club sont répartis sur des buttes différentes autant que possible.
+Pour le plan des cibles :
+
+- aucune cible ne doit avoir uniquement des archers d'un même club (ni un archer seul) ; le placement essaie aussi d'utiliser des cibles en plus, à moitié remplies, si cela permet de l'éviter, et signale les cibles où c'est impossible (pas assez d'archers d'autres clubs avec ce blason) ;
+- les archers sont répartis équitablement dans chaque zone de blason ;
+- les cibles occupées sont regroupées à droite : les cibles vides sont à gauche.
 
 Les codes de catégories et de blasons suivent le module « Règlement français » d'Ianseo (`Modules/Sets/FR`).
 
@@ -93,7 +97,7 @@ Pour un test local, ajouter aussi `http://localhost:5173/api/admin/oidc/callback
 Le fichier contient :
 
 - une ligne `##SESSION##` par départ, qui crée le départ dans Ianseo avec son nombre de cibles et 4 archers par cible ;
-- une ligne par inscription : `licence, départ, arme, catégorie, cible` (ex. `12B`), donc le plan des buttes est déjà fait ;
+- une ligne par inscription : `licence, départ, arme, catégorie, cible` (ex. `12B`), donc le plan des cibles est déjà fait ;
 - une ligne `##TARGET##` par inscription en trispot classique, qui sélectionne ce blason. La directive d'Ianseo ne met à jour qu'une inscription par ligne : un archer inscrit sur deux départs a donc deux lignes.
 
 Un archer inscrit sur deux départs apparaît deux fois, une fois par départ. Sans base FFTA chargée, Ianseo garde les noms du fichier mais pas le club.
