@@ -19,11 +19,11 @@ export function Exports({ onChange }: { onChange: () => void }) {
             Télécharger le fichier Ianseo
           </a>
         </div>
-        <pre className="steps">{`1. Dans Ianseo, créez le concours (Salle 18 m, règlement français) avec autant de départs que dans Greffark, dans le même ordre.
-2. Chargez la base des licenciés FFTA (Participants ⇒ mise à jour des tables) pour que les noms et clubs soient complétés depuis la licence.
-3. Participants ⇒ Synchronisation ⇒ Chargement de liste : choisissez le fichier téléchargé (ou collez son contenu).
+        <pre className="steps">{`1. Dans Ianseo, créez le concours : règlement français, type Salle 18 m, sous-type Sélectif.
+2. Chargez la base des licenciés FFTA (Participants ⇒ mise à jour des tables) pour que les clubs et dates de naissance soient complétés depuis la licence.
+3. Participants ⇒ Synchronisation ⇒ Chargement de liste : collez le contenu du fichier téléchargé, puis « Load Athletes ».
 4. Vérifiez le compte rendu : lignes refusées et anomalies (licence inconnue, catégorie différente).
-5. Les archers arrivent avec leur cible et leur lettre (ex. 12B) : le plan des buttes est déjà fait.`}</pre>
+Les départs sont créés avec leur nombre de cibles, chaque archer arrive sur sa cible (ex. 12B) et le trispot est appliqué à ceux qui l'ont choisi.`}</pre>
         <p className="hint">Seuls les archers inscrits sont exportés, pas la liste d'attente.</p>
       </div>
       <div className="card">

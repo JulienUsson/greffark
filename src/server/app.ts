@@ -283,7 +283,8 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   app.get('/api/admin/export/ianseo', async (c) => {
     c.header('Content-Type', 'text/plain; charset=utf-8');
     c.header('Content-Disposition', 'attachment; filename="ianseo-inscriptions.txt"');
-    return c.body(ianseoImport(await ianseoEntries(db)));
+    const sessions = (await db.select().from(departs).orderBy(asc(departs.position))).map((d) => ({ session: d.position, label: d.label, targets: d.buttes }));
+    return c.body(ianseoImport(await ianseoEntries(db), sessions));
   });
 
   app.get('/api/admin/export/csv', async (c) => {

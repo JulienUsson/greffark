@@ -84,14 +84,22 @@ Pour un test local, ajouter aussi `http://localhost:5173/api/admin/oidc/callback
 
 ## Import dans Ianseo
 
-1. Créer le concours dans Ianseo (salle 18 m, règlement français) avec les départs dans le même ordre que dans Greffark : le numéro du départ dans Greffark est le numéro de session Ianseo.
-2. Charger la base des licenciés FFTA (Participants ⇒ mise à jour des tables) : Ianseo complète les noms, clubs et dates de naissance depuis la licence.
+1. Créer le concours dans Ianseo : règlement français, type Salle 18 m, sous-type Sélectif.
+2. Charger la base des licenciés FFTA (Participants ⇒ mise à jour des tables) : Ianseo complète les clubs et dates de naissance depuis la licence.
 3. Administration Greffark ⇒ Exports ⇒ « Télécharger le fichier Ianseo ».
-4. Ianseo ⇒ Participants ⇒ Synchronisation ⇒ Chargement de liste, avec ce fichier.
+4. Ianseo ⇒ Participants ⇒ Synchronisation ⇒ Chargement de liste : coller le contenu du fichier, puis « Load Athletes ».
 5. Vérifier le compte rendu (lignes refusées, anomalies).
 
-Chaque ligne contient `licence, départ, arme, catégorie, cible` (ex. `12B`), donc le plan des buttes est déjà fait dans Ianseo. Les archers en trispot classique reçoivent en plus une ligne `##TARGET##` qui sélectionne le blason trispot.
-Un archer inscrit sur deux départs apparaît deux fois, une fois par départ. Pour réimporter une liste mise à jour, cocher l'option d'écrasement des archers existants dans Ianseo.
+Le fichier contient :
+
+- une ligne `##SESSION##` par départ, qui crée le départ dans Ianseo avec son nombre de cibles et 4 archers par cible ;
+- une ligne par inscription : `licence, départ, arme, catégorie, cible` (ex. `12B`), donc le plan des buttes est déjà fait ;
+- une ligne `##TARGET##` par inscription en trispot classique, qui sélectionne ce blason. La directive d'Ianseo ne met à jour qu'une inscription par ligne : un archer inscrit sur deux départs a donc deux lignes.
+
+Un archer inscrit sur deux départs apparaît deux fois, une fois par départ. Sans base FFTA chargée, Ianseo garde les noms du fichier mais pas le club.
+Pour réimporter une liste mise à jour, cocher l'option d'écrasement des archers existants dans Ianseo.
+
+Testé avec Ianseo 2025-02-10 : départs, cibles et blasons (40 cm, 60 cm, 80 cm, débutant, trispot classique et poulies) arrivent correctement.
 
 Le paiement se pointe au greffe dans Ianseo : Participants ⇒ Accréditation ⇒ Gestion des tarifs / État des paiements.
 

@@ -143,6 +143,9 @@ describe('administration', () => {
     const cookie = await adminCookie();
     const text = await (await app.request('/api/admin/export/ianseo', { headers: { Cookie: cookie } })).text();
     expect(text.split('\n')).toEqual([
+      '##SESSION##\t1\tDépart 1\t15',
+      '##SESSION##\t2\tDépart 2\t15',
+      '##SESSION##\t3\tDépart 3\t15',
       '111111A\t1\tCL\tS1H\t1A\t1\t1\t1\t1\t1\tDupont\tJean\t0',
       '222222B\t1\tCO\tS1H\t1C\t1\t1\t1\t1\t1\tDupont\tJean\t0',
       '333333C\t2\tCL\tU13H\t1A\t1\t1\t1\t1\t1\tDupont\tJean\t0',
