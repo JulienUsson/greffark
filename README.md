@@ -8,6 +8,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Paiement au greffe : l'appli affiche le montant (tarif jeune U11 à U21, adulte, débutant/découverte) mais n'encaisse rien.
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
 - Mandat du concours généré à partir des paramètres (page `/mandat`, imprimable en A4 ou enregistrable en PDF), avec QR code vers le formulaire.
+- Ajout manuel d'archers depuis l'administration (inscription par téléphone ou sur place) : email facultatif, toutes catégories, même inscriptions fermées, avec option pour inscrire sur un départ complet. Une licence déjà inscrite reçoit les départs ajoutés.
 - Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
 
 ## Règles de placement

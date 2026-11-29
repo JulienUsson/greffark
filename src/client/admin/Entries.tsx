@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { FACE_LABELS, findAgeCategory } from '../../shared/categories';
 import { api, type Overview } from '../api';
 import { StatusPill } from '../components';
+import { AddArcher } from './AddArcher';
 
 export function Entries({ data, onChange }: { data: Overview; onChange: () => void }) {
   const [depart, setDepart] = useState<number | 'all'>('all');
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string>();
+  const [adding, setAdding] = useState(false);
   const q = query.trim().toLowerCase();
   const rows = data.entries
     .filter((e) => depart === 'all' || e.departId === depart)
@@ -36,7 +38,11 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
         </select>
         <input type="text" placeholder="Rechercher (nom, club, licence)" value={query} onChange={(e) => setQuery(e.target.value)} />
         <span className="hint">{rows.length} inscription(s)</span>
+        <button className={adding ? 'secondary' : ''} onClick={() => setAdding((a) => !a)}>
+          {adding ? 'Fermer' : 'Ajouter un archer'}
+        </button>
       </div>
+      {adding && <AddArcher departs={data.departs} onDone={onChange} />}
       {error && <div className="alert error">{error}</div>}
       <div className="card table-wrap" style={{ padding: 0 }}>
         <table>
@@ -72,7 +78,7 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
                   </td>
                   <td>{FACE_LABELS[e.archer.face]}</td>
                   <td>
-                    <a href={`mailto:${e.archer.email}`}>{e.archer.email}</a>
+                    {e.archer.email ? <a href={`mailto:${e.archer.email}`}>{e.archer.email}</a> : <span className="hint">pas d'email</span>}
                     {e.archer.phone && <div className="hint">{e.archer.phone}</div>}
                   </td>
                   <td>

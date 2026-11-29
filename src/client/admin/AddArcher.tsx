@@ -1,0 +1,166 @@
+import { useState, type FormEvent } from 'react';
+import { AGE_CATEGORIES, faceFor, FACE_LABELS, trispotAllowed, WEAPONS, type Sex, type Weapon } from '../../shared/categories';
+import { api, type AdminDepart, type EntryStatus } from '../api';
+
+const empty = {
+  licence: '',
+  lastName: '',
+  firstName: '',
+  sex: 'H' as Sex,
+  club: '',
+  weapon: 'CL' as Weapon,
+  ageCategory: '',
+  trispot: false,
+  email: '',
+  phone: '',
+};
+
+type Result = { existing: boolean; archer: { lastName: string; firstName: string; entries: { label: string; status: EntryStatus }[] } };
+
+export function AddArcher({ departs, onDone }: { departs: AdminDepart[]; onDone: () => void }) {
+  const [form, setForm] = useState(empty);
+  const [departIds, setDepartIds] = useState<number[]>([]);
+  const [force, setForce] = useState(false);
+  const [sendEmail, setSendEmail] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'success' | 'error' | 'warn'; text: string }>();
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const categories = AGE_CATEGORIES.filter((c) => c.weapons.includes(form.weapon));
+  const canTrispot = form.ageCategory !== '' && trispotAllowed(form.weapon, form.ageCategory);
+  const face = form.ageCategory && categories.some((c) => c.code === form.ageCategory) ? faceFor(form.weapon, form.ageCategory, form.trispot) : undefined;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (departIds.length === 0) return setMessage({ kind: 'error', text: 'Choisissez au moins un départ.' });
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const res = await api<Result>('/api/admin/registrations', {
+        method: 'POST',
+        body: { ...form, trispot: canTrispot && form.trispot, departIds, force, sendEmail: sendEmail && form.email !== '' },
+      });
+      const statuses = res.archer.entries.map((x) => `${x.label} : ${x.status === 'confirmed' ? 'inscrit' : x.status === 'waiting' ? "liste d'attente" : 'annulé'}`);
+      const who = `${res.archer.lastName.toUpperCase()} ${res.archer.firstName}`;
+      setMessage({
+        kind: res.archer.entries.some((x) => x.status === 'waiting') ? 'warn' : 'success',
+        text: `${res.existing ? `Licence déjà connue (${who}) : départs ajoutés. ` : `${who} ajouté. `}${statuses.join(' · ')}`,
+      });
+      setForm(empty);
+      setDepartIds([]);
+      setForce(false);
+      onDone();
+    } catch (err) {
+      setMessage({ kind: 'error', text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>Ajouter un archer</h2>
+      <p className="hint">
+        Pour une inscription reçue par téléphone, par email ou sur place. Fonctionne même inscriptions fermées, et toutes les catégories sont possibles.
+        Si la licence est déjà inscrite, les départs cochés lui sont ajoutés.
+      </p>
+      {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
+      <div className="grid-2">
+        <label className="field">
+          <span>N° de licence</span>
+          <input type="text" required value={form.licence} onChange={(e) => set('licence', e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Club</span>
+          <input type="text" required value={form.club} onChange={(e) => set('club', e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Nom</span>
+          <input type="text" required value={form.lastName} onChange={(e) => set('lastName', e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Prénom</span>
+          <input type="text" required value={form.firstName} onChange={(e) => set('firstName', e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Sexe</span>
+          <select value={form.sex} onChange={(e) => set('sex', e.target.value as Sex)}>
+            <option value="F">Femme</option>
+            <option value="H">Homme</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Arme</span>
+          <select
+            value={form.weapon}
+            onChange={(e) => {
+              const weapon = e.target.value as Weapon;
+              setForm((f) => ({ ...f, weapon, ageCategory: AGE_CATEGORIES.find((c) => c.code === f.ageCategory)?.weapons.includes(weapon) ? f.ageCategory : '' }));
+            }}
+          >
+            {WEAPONS.map((w) => (
+              <option key={w.code} value={w.code}>
+                {w.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Catégorie</span>
+          <select required value={form.ageCategory} onChange={(e) => set('ageCategory', e.target.value)}>
+            <option value="">Choisir…</option>
+            {categories.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Blason</span>
+          <select disabled={!canTrispot} value={form.trispot ? 'trispot' : 'unique'} onChange={(e) => set('trispot', e.target.value === 'trispot')}>
+            <option value="unique">{face && !canTrispot ? FACE_LABELS[face] : FACE_LABELS['40']}</option>
+            {canTrispot && <option value="trispot">Trispot</option>}
+          </select>
+        </label>
+        <label className="field">
+          <span>Email (facultatif)</span>
+          <input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Téléphone (facultatif)</span>
+          <input type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+        </label>
+      </div>
+      <fieldset>
+        <legend>Départs</legend>
+        <div className="choices">
+          {departs.map((d) => (
+            <label key={d.id} className="choice">
+              <input
+                type="checkbox"
+                checked={departIds.includes(d.id)}
+                onChange={(e) => setDepartIds((ids) => (e.target.checked ? [...ids, d.id] : ids.filter((x) => x !== d.id)))}
+              />
+              {d.label}
+              {face && <span className={d.remaining[face] > 0 ? 'pill ok' : 'pill warn'}>{d.remaining[face] > 0 ? `${d.remaining[face]} pl.` : 'complet'}</span>}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="choices" style={{ marginBottom: 12 }}>
+        <label className="choice">
+          <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
+          Inscrire même si le départ est complet
+        </label>
+        <label className="choice">
+          <input type="checkbox" disabled={form.email === ''} checked={sendEmail && form.email !== ''} onChange={(e) => setSendEmail(e.target.checked)} />
+          Envoyer l'email de confirmation
+        </label>
+      </div>
+      <button type="submit" disabled={busy}>
+        {busy ? 'Ajout…' : 'Ajouter'}
+      </button>
+    </form>
+  );
+}

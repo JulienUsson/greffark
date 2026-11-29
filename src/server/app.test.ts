@@ -155,6 +155,49 @@ describe('mandat', () => {
   });
 });
 
+describe('ajout manuel', () => {
+  const manual = (overrides: Record<string, unknown> = {}) => ({ ...registration(overrides), consent: undefined, email: '', ...overrides });
+
+  it('inscrit sans email, inscriptions fermées et catégorie fermée, sans envoyer d’email', async () => {
+    await db.update(schema.settings).set({ registrationOpen: false, excludedCategories: 'U11' });
+    const cookie = await adminCookie();
+    const res = await app.request('/api/admin/registrations', json('POST', manual({ ageCategory: 'U11' }), cookie));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.existing).toBe(false);
+    expect(body.archer.entries[0].status).toBe('confirmed');
+    expect(mailer.sent).toHaveLength(0);
+  });
+
+  it('met en attente un départ complet, ou force l’inscription', async () => {
+    await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
+    for (let i = 0; i < 4; i++) await register({ club: `Club ${i}`, email: `a${i}@example.org` });
+    const cookie = await adminCookie();
+    const waiting = await (await app.request('/api/admin/registrations', json('POST', manual({ licence: '500000A' }), cookie))).json();
+    expect(waiting.archer.entries[0].status).toBe('waiting');
+    const forced = await (await app.request('/api/admin/registrations', json('POST', manual({ licence: '500000A', force: true }), cookie))).json();
+    expect(forced.existing).toBe(true);
+    expect(forced.archer.entries[0].status).toBe('confirmed');
+    const plan = await (await app.request(`/api/admin/plan/${departIds[0]}`, { headers: { Cookie: cookie } })).json();
+    expect(plan.overflow).toBe(true);
+  });
+
+  it('ajoute un départ à une licence déjà inscrite et peut envoyer la confirmation', async () => {
+    await register({ licence: '600000B', email: 'deja@example.org' });
+    mailer.sent = [];
+    const cookie = await adminCookie();
+    const res = await app.request('/api/admin/registrations', json('POST', manual({ licence: '600000B', departIds: [departIds[2]], sendEmail: true }), cookie));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.archer.entries.map((e: { departId: number }) => e.departId)).toEqual([departIds[0], departIds[2]]);
+    expect(mailer.sent.map((m) => m.to)).toEqual(['deja@example.org']);
+  });
+
+  it('est réservé à l’administration', async () => {
+    expect((await app.request('/api/admin/registrations', json('POST', manual()))).status).toBe(401);
+  });
+});
+
 describe('administration', () => {
   it('protège les routes par mot de passe', async () => {
     expect((await app.request('/api/admin/overview')).status).toBe(401);
