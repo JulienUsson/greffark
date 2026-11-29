@@ -120,7 +120,7 @@ describe('place', () => {
     expect(p.monoClub).toBe(1);
   });
 
-  it('privilégie deux archers de clubs différents par cible quand il y a des cibles libres', () => {
+  it('remplit les cibles à quatre en mélangeant les clubs', () => {
     const list = archers([
       ['40', 'A', 2],
       ['40', 'B', 2],
@@ -130,25 +130,35 @@ describe('place', () => {
       ['60', 'B', 2],
     ]);
     const p = place(list, 15);
+    expect(p.buttes).toBe(3);
     expect(p.monoClub).toBe(0);
-    expect(p.beyondTwo).toBe(0);
-    expect(p.buttes).toBe(6);
     for (const group of byButte(p, list).values()) {
-      expect(group).toHaveLength(2);
-      expect(new Set(group.map((a) => a.club)).size).toBe(2);
+      expect(group).toHaveLength(4);
+      expect(new Set(group.map((a) => a.club)).size).toBeGreaterThan(1);
     }
   });
 
-  it('remplit au-delà de deux seulement quand les cibles manquent', () => {
+  it('garde au moins deux archers par cible quand le compte ne tombe pas juste', () => {
     const list = archers([
-      ['40', 'A', 10],
-      ['40', 'B', 10],
-      ['40', 'C', 10],
-      ['40', 'D', 10],
+      ['40', 'A', 3],
+      ['40', 'B', 3],
+      ['40', 'C', 3],
+    ]);
+    const p = place(list, 15);
+    expect(p.buttes).toBe(3);
+    expect(p.monoClub).toBe(0);
+    for (const group of byButte(p, list).values()) expect(group.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('accepte 60 archers sur 15 cibles', () => {
+    const list = archers([
+      ['40', 'A', 15],
+      ['40', 'B', 15],
+      ['40', 'C', 15],
+      ['40', 'D', 15],
     ]);
     const p = place(list, 15);
     expect(p.buttes).toBe(15);
-    expect(p.beyondTwo).toBe(40 - 2 * 15);
     expect(p.monoClub).toBe(0);
   });
 
