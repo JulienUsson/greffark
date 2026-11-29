@@ -50,6 +50,11 @@ function PlanGrid({ plan }: { plan: Plan }) {
           clubs avec ce blason pour les mélanger. Ajustez à la main dans Ianseo si besoin.
         </div>
       )}
+      {plan.buttes.some((b) => b.positions.length > 2) && (
+        <p className="hint">
+          Les cibles à plus de deux archers sont nécessaires faute de cibles libres, ou pour ne pas laisser un archer seul.
+        </p>
+      )}
       {plan.buttes.length === 0 && <p>Aucun inscrit confirmé sur ce départ.</p>}
       <div className="plan">
         {plan.buttes.map((b) => {

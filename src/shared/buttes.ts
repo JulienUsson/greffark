@@ -7,6 +7,7 @@ export type Letter = (typeof LETTERS)[number];
 const FULL_BUTTE_FACES: Face[] = ['80', '60'];
 const ARCHERS_PER_FULL_BUTTE = 4;
 const ARCHERS_PER_HALF = 2;
+const PREFERRED_PER_BUTTE = 2;
 const LEFT_HALF: Letter[] = ['A', 'C'];
 const RIGHT_HALF: Letter[] = ['B', 'D'];
 
@@ -131,6 +132,7 @@ const weight = (s: { monoClub: number; pairs: number }) => s.monoClub * 1_000_00
 type Evaluation = {
   slots: Map<string, Slot>;
   monoClub: number;
+  beyondTwo: number;
   buttes: number;
   pairs: number;
 };
@@ -188,16 +190,18 @@ function evaluate(archers: PlacedArcher[], counts: FaceCounts, allocation: Alloc
   }
   let monoClub = 0;
   let pairs = 0;
+  let beyondTwo = 0;
   for (const list of occupants.values()) {
     const s = butteScore(list);
     monoClub += s.monoClub;
     pairs += s.pairs;
+    beyondTwo += Math.max(0, list.length - PREFERRED_PER_BUTTE);
   }
-  return { slots, monoClub, buttes: used, pairs };
+  return { slots, monoClub, beyondTwo, buttes: used, pairs };
 }
 
 const better = (a: Evaluation, b: Evaluation) => {
-  for (const k of ['monoClub', 'buttes', 'pairs'] as const) {
+  for (const k of ['monoClub', 'beyondTwo', 'buttes', 'pairs'] as const) {
     if (a[k] !== b[k]) return a[k] < b[k];
   }
   return false;
@@ -206,10 +210,12 @@ const better = (a: Evaluation, b: Evaluation) => {
 export type Placement = {
   slots: Map<string, Slot>;
   monoClub: number;
+  beyondTwo: number;
   buttes: number;
 };
 
-export function place(archers: PlacedArcher[], buttes: number): Placement {
+export function place(input: PlacedArcher[], buttes: number): Placement {
+  const archers = [...input].sort((a, b) => a.id.localeCompare(b.id));
   const counts = countFaces(archers);
   if (!fits(counts, buttes)) throw new Error('Le départ dépasse le nombre de buttes disponibles');
   const maxUnits: Allocation = { b80: counts['80'], b60: counts['60'], h40: counts['40'], hTri: counts.TCL + counts.TCO };
@@ -229,7 +235,7 @@ export function place(archers: PlacedArcher[], buttes: number): Placement {
     allocation = next.allocation;
     best = next.evaluation;
   }
-  return { slots: best.slots, monoClub: best.monoClub, buttes: best.buttes };
+  return { slots: best.slots, monoClub: best.monoClub, beyondTwo: best.beyondTwo, buttes: best.buttes };
 }
 
 export function slotLabel(slot: Slot): string {

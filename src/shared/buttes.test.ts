@@ -120,6 +120,44 @@ describe('place', () => {
     expect(p.monoClub).toBe(1);
   });
 
+  it('privilégie deux archers de clubs différents par cible quand il y a des cibles libres', () => {
+    const list = archers([
+      ['40', 'A', 2],
+      ['40', 'B', 2],
+      ['40', 'C', 2],
+      ['40', 'D', 2],
+      ['60', 'A', 2],
+      ['60', 'B', 2],
+    ]);
+    const p = place(list, 15);
+    expect(p.monoClub).toBe(0);
+    expect(p.beyondTwo).toBe(0);
+    expect(p.buttes).toBe(6);
+    for (const group of byButte(p, list).values()) {
+      expect(group).toHaveLength(2);
+      expect(new Set(group.map((a) => a.club)).size).toBe(2);
+    }
+  });
+
+  it('remplit au-delà de deux seulement quand les cibles manquent', () => {
+    const list = archers([
+      ['40', 'A', 10],
+      ['40', 'B', 10],
+      ['40', 'C', 10],
+      ['40', 'D', 10],
+    ]);
+    const p = place(list, 15);
+    expect(p.buttes).toBe(15);
+    expect(p.beyondTwo).toBe(40 - 2 * 15);
+    expect(p.monoClub).toBe(0);
+  });
+
+  it('préfère trois archers sur une cible plutôt qu’un archer seul', () => {
+    const p = place(archers([['40', 'A', 2], ['40', 'B', 1]]), 15);
+    expect(p.buttes).toBe(1);
+    expect(p.monoClub).toBe(0);
+  });
+
   it('refuse un départ trop plein', () => {
     expect(() => place(archers([['80', 'A', 61]]), 15)).toThrow();
   });
