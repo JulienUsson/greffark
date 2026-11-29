@@ -130,7 +130,7 @@ export type PlanButte = {
   positions: { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
 };
 
-export type DepartPlan = { depart: Depart; buttes: PlanButte[]; monoClub: number; overflow: boolean };
+export type DepartPlan = { depart: Depart; buttes: PlanButte[]; monoClub: number; overflow: boolean; rotations: { ab: number; cd: number } };
 
 export async function departPlan(db: Db, departId: number): Promise<DepartPlan> {
   const [depart] = await db.select().from(departs).where(eq(departs.id, departId));
@@ -160,7 +160,9 @@ export async function departPlan(db: Db, departId: number): Promise<DepartPlan> 
     const faces = new Set(b.positions.map((p) => p.face));
     b.kind = faces.has('80') ? '80' : faces.has('60') ? '60' : faces.has('40') && faces.size > 1 ? 'mixte' : faces.has('40') ? '40' : 'trispot';
   }
-  return { depart, buttes, monoClub, overflow };
+  const letters = [...slots.values()].map((slot) => slot.letter);
+  const ab = letters.filter((l) => l === 'A' || l === 'B').length;
+  return { depart, buttes, monoClub, overflow, rotations: { ab, cd: letters.length - ab } };
 }
 
 export async function ianseoEntries(db: Db): Promise<IanseoEntry[]> {

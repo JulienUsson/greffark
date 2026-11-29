@@ -168,6 +168,22 @@ describe('place', () => {
     expect(p.monoClub).toBe(0);
   });
 
+  it('équilibre les passages AB et CD sur tout le départ', () => {
+    let seed = 3;
+    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const faces: Face[] = ['80', '60', '40', 'TCL', 'TCO'];
+    for (let run = 0; run < 300; run++) {
+      const list: PlacedArcher[] = [];
+      const total = 1 + rnd(60);
+      for (let i = 0; i < total; i++) list.push({ id: `a${String(i).padStart(3, '0')}`, club: `C${rnd(6)}`, face: faces[rnd(5)]! });
+      while (!fits(countFaces(list), 15)) list.pop();
+      const p = place(list, 15);
+      const letters = list.map((a) => p.slots.get(a.id)!.letter);
+      const ab = letters.filter((l) => l === 'A' || l === 'B').length;
+      expect(Math.abs(ab - (letters.length - ab))).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('refuse un départ trop plein', () => {
     expect(() => place(archers([['80', 'A', 61]]), 15)).toThrow();
   });
