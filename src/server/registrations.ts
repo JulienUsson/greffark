@@ -83,6 +83,10 @@ export type DepartSummary = {
   position: number;
   label: string;
   buttes: number;
+  day: string;
+  greffe: string;
+  warmup: string;
+  results: string;
   confirmed: number;
   waiting: number;
   buttesUsed: number;
@@ -104,6 +108,10 @@ export async function departSummaries(db: Db): Promise<DepartSummary[]> {
       position: d.position,
       label: d.label,
       buttes: d.buttes,
+      day: d.day,
+      greffe: d.greffe,
+      warmup: d.warmup,
+      results: d.results,
       confirmed: confirmed.length,
       waiting: all.filter((e) => e.entry.departId === d.id && e.entry.status === 'waiting').length,
       buttesUsed: buttesNeeded(counts),

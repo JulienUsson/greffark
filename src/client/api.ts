@@ -3,7 +3,21 @@ import type { Face } from '../shared/categories';
 
 export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
 
-export type PublicSettings = {
+export type MandatFields = {
+  organizer: string;
+  coordinates: string;
+  referees: string;
+  highlight: string;
+  registrationDeadline: string | null;
+  shootingStart: string;
+  payments: string;
+  rewards: string;
+  teams: string;
+  excludedCategories: string;
+  closing: string;
+};
+
+export type PublicSettings = MandatFields & {
   name: string;
   location: string;
   dates: string;
@@ -12,9 +26,13 @@ export type PublicSettings = {
   prices: { youth: number | null; adult: number | null; beginner: number | null };
 };
 
-export type PublicDepart = { id: number; label: string; remaining: FaceCounts; waiting: number };
+export type Schedule = { day: string; greffe: string; warmup: string; results: string };
 
-export type PublicData = { settings: PublicSettings; departs: PublicDepart[] };
+export type PublicDepart = Schedule & { id: number; label: string; remaining: FaceCounts; waiting: number; capacity: number };
+
+export type Asset = { id: number; kind: 'header-left' | 'header-right' | 'partner'; position: number };
+
+export type PublicData = { settings: PublicSettings; departs: PublicDepart[]; assets: Asset[] };
 
 export type MyRegistration = {
   licence: string;
@@ -32,7 +50,7 @@ export type MyRegistration = {
 
 export type Settings = PublicSettings & { priceYouth: number | null; priceAdult: number | null; priceBeginner: number | null };
 
-export type AdminDepart = {
+export type AdminDepart = Schedule & {
   id: number;
   position: number;
   label: string;

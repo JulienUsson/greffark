@@ -5,9 +5,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
+import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed } from '../shared/mandat';
 import { adminAuth, type AuthConfig } from './auth';
 import type { Db } from './db';
-import { archers, departs, entries, settings, type Archer, type Settings } from './db/schema';
+import { archers, assets, departs, entries, settings, type Archer, type Settings } from './db/schema';
 import { confirmationMail, linkMail, promotionMail } from './emails';
 import type { Mail, Mailer } from './mailer';
 import { addEntry, archerFace, cancelEntry, departPlan, departSummaries, HttpError, ianseoEntries, promoteWaiting, type EntryWithArcher } from './registrations';
@@ -47,18 +48,41 @@ const settingsSchema = z.object({
   name: z.string().trim().min(1).max(200),
   location: z.string().trim().max(200),
   dates: z.string().trim().max(200),
-  info: z.string().trim().max(2000),
+  info: z.string().trim().max(4000),
   registrationOpen: z.boolean(),
   priceYouth: z.number().int().min(0).nullable(),
   priceAdult: z.number().int().min(0).nullable(),
   priceBeginner: z.number().int().min(0).nullable(),
+  organizer: z.string().trim().max(200),
+  coordinates: z.string().trim().max(100),
+  referees: z.string().trim().max(300),
+  highlight: z.string().trim().max(1000),
+  registrationDeadline: z.iso.date().nullable(),
+  shootingStart: z.string().trim().max(200),
+  payments: z.string().trim().max(200),
+  rewards: z.string().trim().max(4000),
+  teams: z.string().trim().max(1000),
+  excludedCategories: z.string().trim().max(200),
+  closing: z.string().trim().max(500),
 });
 
 const departSchema = z.object({
   label: z.string().trim().min(1).max(100),
   buttes: z.number().int().min(1).max(100),
   position: z.number().int().min(1).max(20),
+  day: z.string().trim().max(50).default(''),
+  greffe: z.string().trim().max(50).default(''),
+  warmup: z.string().trim().max(50).default(''),
+  results: z.string().trim().max(50).default(''),
 });
+
+const assetSchema = z.object({
+  kind: z.enum(['header-left', 'header-right', 'partner']),
+  mime: z.enum(['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp']),
+  data: z.base64().max(1_400_000),
+});
+
+const isOpen = (s: Settings) => s.registrationOpen && !deadlinePassed(s.registrationDeadline);
 
 export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; config: AppConfig }) {
   const app = new Hono();
@@ -127,18 +151,54 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
         location: s.location,
         dates: s.dates,
         info: s.info,
-        registrationOpen: s.registrationOpen,
+        registrationOpen: isOpen(s),
         prices: { youth: s.priceYouth, adult: s.priceAdult, beginner: s.priceBeginner },
+        organizer: s.organizer,
+        coordinates: s.coordinates,
+        referees: s.referees,
+        highlight: s.highlight,
+        registrationDeadline: s.registrationDeadline,
+        shootingStart: s.shootingStart,
+        payments: s.payments,
+        rewards: s.rewards,
+        teams: s.teams,
+        excludedCategories: s.excludedCategories,
+        closing: s.closing,
       },
-      departs: (await departSummaries(db)).map(({ id, label, remaining, waiting }) => ({ id, label, remaining, waiting })),
+      departs: (await departSummaries(db)).map(({ id, label, remaining, waiting, buttes, day, greffe, warmup, results }) => ({
+        id,
+        label,
+        remaining,
+        waiting,
+        capacity: buttes * ARCHERS_PER_BUTTE,
+        day,
+        greffe,
+        warmup,
+        results,
+      })),
+      assets: await db
+        .select({ id: assets.id, kind: assets.kind, position: assets.position })
+        .from(assets)
+        .orderBy(asc(assets.kind), asc(assets.position), asc(assets.id)),
     });
+  });
+
+  app.get('/api/assets/:id', async (c) => {
+    const [asset] = await db.select().from(assets).where(eq(assets.id, Number(c.req.param('id'))));
+    if (!asset) throw new HttpError(404, 'Image introuvable');
+    c.header('Content-Type', asset.mime);
+    c.header('Cache-Control', 'public, max-age=3600');
+    return c.body(Buffer.from(asset.data, 'base64'));
   });
 
   app.post('/api/registrations', zValidator('json', registrationSchema), async (c) => {
     const body = c.req.valid('json');
     if (body.website) return c.json({ error: 'Requête refusée' }, 400);
     const s = await getSettings();
-    if (!s.registrationOpen) throw new HttpError(403, 'Les inscriptions sont fermées');
+    if (!isOpen(s)) throw new HttpError(403, 'Les inscriptions sont fermées');
+    if (!allowedCategories(s.excludedCategories).some((cat) => cat.code === body.ageCategory)) {
+      throw new HttpError(400, "Cette catégorie n'est pas ouverte pour ce concours");
+    }
     const licence = normalizeLicence(body.licence);
     const [already] = await db.select().from(archers).where(eq(archers.licence, licence));
     if (already) {
@@ -183,7 +243,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   app.post('/api/registrations/:token/departs/:departId', async (c) => {
     const archer = await findByToken(c.req.param('token'));
     const s = await getSettings();
-    if (!s.registrationOpen) throw new HttpError(403, 'Les inscriptions sont fermées');
+    if (!isOpen(s)) throw new HttpError(403, 'Les inscriptions sont fermées');
     await db.transaction((tx) => addEntry(tx, archer, Number(c.req.param('departId'))));
     await send([confirmationMail(s, archer, await archerEntries(archer.id), config.publicUrl)]);
     return c.json(await publicArcher(archer));
@@ -240,6 +300,17 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   app.put('/api/admin/settings', zValidator('json', settingsSchema), async (c) => {
     await db.update(settings).set(c.req.valid('json')).where(eq(settings.id, 1));
     return c.json(await getSettings());
+  });
+
+  app.post('/api/admin/assets', zValidator('json', assetSchema), async (c) => {
+    const body = c.req.valid('json');
+    const [created] = await db.insert(assets).values({ ...body, position: Date.now() % 1_000_000_000 }).returning({ id: assets.id });
+    return c.json(created, 201);
+  });
+
+  app.delete('/api/admin/assets/:id', async (c) => {
+    await db.delete(assets).where(eq(assets.id, Number(c.req.param('id'))));
+    return c.json({ ok: true });
   });
 
   app.post('/api/admin/departs', zValidator('json', departSchema), async (c) => {

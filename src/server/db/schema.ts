@@ -1,4 +1,4 @@
-import { boolean, integer, pgTable, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, integer, pgTable, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
 export const settings = pgTable('settings', {
   id: integer('id').primaryKey().default(1),
@@ -10,6 +10,17 @@ export const settings = pgTable('settings', {
   priceYouth: integer('price_youth').default(700),
   priceAdult: integer('price_adult').default(1000),
   priceBeginner: integer('price_beginner'),
+  organizer: text('organizer').notNull().default(''),
+  coordinates: text('coordinates').notNull().default(''),
+  referees: text('referees').notNull().default(''),
+  highlight: text('highlight').notNull().default(''),
+  registrationDeadline: date('registration_deadline', { mode: 'string' }),
+  shootingStart: text('shooting_start').notNull().default("À l'issue des 3 volées d'échauffement"),
+  payments: text('payments').notNull().default('cb,especes,cheque'),
+  rewards: text('rewards').notNull().default(''),
+  teams: text('teams').notNull().default(''),
+  excludedCategories: text('excluded_categories').notNull().default(''),
+  closing: text('closing').notNull().default('Amitiés sportives.'),
 });
 
 export const departs = pgTable('departs', {
@@ -17,6 +28,18 @@ export const departs = pgTable('departs', {
   position: integer('position').notNull(),
   label: text('label').notNull(),
   buttes: integer('buttes').notNull().default(15),
+  day: text('day').notNull().default(''),
+  greffe: text('greffe').notNull().default(''),
+  warmup: text('warmup').notNull().default(''),
+  results: text('results').notNull().default(''),
+});
+
+export const assets = pgTable('assets', {
+  id: serial('id').primaryKey(),
+  kind: text('kind').$type<AssetKind>().notNull(),
+  position: integer('position').notNull().default(0),
+  mime: text('mime').notNull(),
+  data: text('data').notNull(),
 });
 
 export const archers = pgTable('archers', {
@@ -52,6 +75,7 @@ export const entries = pgTable(
 );
 
 export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
+export type AssetKind = 'header-left' | 'header-right' | 'partner';
 export type Archer = typeof archers.$inferSelect;
 export type Depart = typeof departs.$inferSelect;
 export type Entry = typeof entries.$inferSelect;

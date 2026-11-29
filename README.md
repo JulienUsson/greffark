@@ -7,6 +7,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Liste d'attente automatique : quand une place se libère, le premier archer en attente dont le blason rentre est inscrit et prévenu par email.
 - Paiement au greffe : l'appli affiche le montant (tarif jeune U11 à U21, adulte, débutant/découverte) mais n'encaisse rien.
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
+- Mandat du concours généré à partir des paramètres (page `/mandat`, imprimable en A4 ou enregistrable en PDF), avec QR code vers le formulaire.
 - Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
 
 ## Règles de placement
@@ -32,6 +33,21 @@ Pour le plan des cibles :
 - les cibles occupées sont regroupées à droite : les cibles vides sont à gauche.
 
 Les codes de catégories et de blasons suivent le module « Règlement français » d'Ianseo (`Modules/Sets/FR`).
+
+## Mandat
+
+La page `/mandat` reprend la mise en page d'un mandat de club et se remplit avec Administration ⇒ Paramètres :
+
+- en-tête : logo du club, club organisateur, nom du concours, dates, logo à droite (ex : CRJ) ;
+- invitation avec le lieu et un lien vers les coordonnées GPS, arbitres, encart mis en avant ;
+- tableau des départs : jour, ouverture du greffe, échauffement, début des tirs, remise des résultats ;
+- tarifs (la tranche jeune suit les catégories ouvertes, ex : U13 à U21 quand U11 est fermé), lien et QR code vers le formulaire, date limite avec le jour de la semaine calculé ;
+- informations, récompenses, moyens de paiement, nombre d'archers par départ (4 par cible), formule de fin, logos des partenaires ;
+- fiche d'inscription des équipes sur une page à part, si des équipes sont renseignées.
+
+Dans les textes, `**texte**` met en gras. Le bouton « Imprimer ou enregistrer en PDF » produit le document à diffuser.
+
+Les catégories décochées dans les paramètres disparaissent du formulaire et sont refusées à l'inscription. Après la date limite, les inscriptions se ferment automatiquement (heure de Paris).
 
 ## Développement
 

@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AGE_CATEGORIES, faceFor, FACE_LABELS, priceFor, trispotAllowed, WEAPONS, type Sex, type Weapon } from '../../shared/categories';
+import { allowedCategories, formatDate } from '../../shared/mandat';
 import { api, formatPrice, type MyRegistration, type PublicData } from '../api';
 import { Brand, FaceBadge, useAsync } from '../components';
 
@@ -26,7 +27,7 @@ export function Register() {
   const [submitError, setSubmitError] = useState<string>();
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
-  const categories = AGE_CATEGORIES.filter((c) => !form.weapon || c.weapons.includes(form.weapon));
+  const categories = allowedCategories(data?.settings.excludedCategories ?? '').filter((c) => !form.weapon || c.weapons.includes(form.weapon));
   const canTrispot = form.weapon !== '' && form.ageCategory !== '' && trispotAllowed(form.weapon, form.ageCategory);
   const face = useMemo(() => {
     if (!form.weapon || !form.ageCategory) return undefined;
@@ -62,10 +63,16 @@ export function Register() {
   return (
     <Shell>
       <h1>{settings.name}</h1>
-      <p className="subtitle">{[settings.dates, settings.location].filter(Boolean).join(' · ')}</p>
+      {settings.organizer && <p className="subtitle" style={{ marginBottom: 0 }}>{settings.organizer}</p>}
+      <p className="subtitle">
+        {[settings.dates, settings.location].filter(Boolean).join(' · ')} · <Link to="/mandat">Voir le mandat</Link>
+      </p>
+      {settings.registrationOpen && settings.registrationDeadline && (
+        <div className="alert warn">Inscription avant le {formatDate(settings.registrationDeadline, true)}.</div>
+      )}
       {settings.info && <div className="card info">{settings.info}</div>}
       {!settings.registrationOpen ? (
-        <div className="alert warn">Les inscriptions ne sont pas ouvertes.</div>
+        <div className="alert warn">Les inscriptions sont fermées.</div>
       ) : (
         <form onSubmit={submit}>
           <div className="card">
