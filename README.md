@@ -7,7 +7,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Liste d'attente automatique : quand une place se libère, le premier archer en attente dont le blason rentre est inscrit et prévenu par email.
 - Paiement au greffe : l'appli affiche le montant (tarif jeune U11 à U21, adulte, débutant/découverte) mais n'encaisse rien.
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
-- Administration : tableau de bord, inscrits, plan des buttes imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
+- Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des buttes imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
 
 ## Règles de placement
 
@@ -39,7 +39,7 @@ npm run dev
 ```
 
 - Formulaire : http://localhost:5173
-- Administration : http://localhost:5173/admin (mot de passe `ADMIN_PASSWORD`)
+- Administration : http://localhost:5173/admin (mot de passe `ADMIN_PASSWORD` tant que `OIDC_ISSUER` est vide)
 
 Sans `SMTP_URL`, les emails sont affichés dans la console du serveur.
 
@@ -57,12 +57,30 @@ Les migrations sont appliquées automatiquement au démarrage du serveur.
 | Variable | Rôle |
 | --- | --- |
 | `DATABASE_URL` | Connexion Postgres |
-| `ADMIN_PASSWORD` | Mot de passe de l'administration |
+| `ADMIN_PASSWORD` | Mot de passe de l'administration, utilisé seulement si la connexion Microsoft n'est pas configurée (développement) |
+| `OIDC_ISSUER` | Connexion Microsoft Entra ID : `https://login.microsoftonline.com/<id-du-tenant>/v2.0` |
+| `OIDC_CLIENT_ID` | ID d'application (client) de l'inscription d'application Entra ID |
+| `OIDC_CLIENT_SECRET` | Secret client de cette application |
+| `ADMIN_EMAILS` | Comptes autorisés à administrer, séparés par des virgules |
 | `SESSION_SECRET` | Clé de signature du cookie d'administration (longue chaîne aléatoire) |
 | `PUBLIC_URL` | Adresse publique du site, utilisée dans les liens des emails |
 | `SMTP_URL` | Serveur d'envoi, ex. `smtps://utilisateur:motdepasse@smtp.example.org:465` |
 | `MAIL_FROM` | Expéditeur des emails, ex. `Concours <inscriptions@monclub.fr>` |
 | `PORT` | Port d'écoute (3000 par défaut) |
+
+## Connexion à l'administration avec Microsoft Entra ID
+
+Quand `OIDC_ISSUER` est renseigné, l'administration se fait uniquement avec un compte Microsoft du club, et seuls les emails listés dans `ADMIN_EMAILS` sont acceptés (sans tenir compte de la casse).
+
+1. Portail Azure ⇒ Microsoft Entra ID ⇒ Inscriptions d'applications ⇒ Nouvelle inscription.
+   - Nom : Greffark. Types de comptes : « Comptes dans cet annuaire organisationnel uniquement ».
+   - URI de redirection : plateforme **Web**, `https://<adresse-publique>/api/admin/oidc/callback`.
+2. Noter l'**ID d'application (client)** ⇒ `OIDC_CLIENT_ID`, et l'**ID de l'annuaire (tenant)** ⇒ `OIDC_ISSUER=https://login.microsoftonline.com/<id-du-tenant>/v2.0`.
+3. Certificats et secrets ⇒ Nouveau secret client ⇒ `OIDC_CLIENT_SECRET`. Noter sa date d'expiration.
+4. Renseigner `ADMIN_EMAILS`, par exemple `presidente@monclub.fr,tresorier@monclub.fr`.
+
+L'email est lu dans la revendication `email` du jeton, ou à défaut dans `preferred_username` (l'identifiant de connexion du compte).
+Pour un test local, ajouter aussi `http://localhost:5173/api/admin/oidc/callback` comme URI de redirection.
 
 ## Import dans Ianseo
 
@@ -100,8 +118,10 @@ az containerapp create -g greffark -n greffark --environment greffark-env \
   --image ghcr.io/<propriétaire>/greffark:latest --target-port 3000 --ingress external \
   --min-replicas 1 --max-replicas 1 \
   --secrets db-url='postgres://greffark:<mot-de-passe>@greffark-db.postgres.database.azure.com:5432/greffark?sslmode=require' \
-            admin-password='<mot-de-passe-admin>' session-secret='<chaine-aleatoire>' smtp-url='<url-smtp>' \
-  --env-vars DATABASE_URL=secretref:db-url ADMIN_PASSWORD=secretref:admin-password \
+            oidc-secret='<secret-client-entra>' session-secret='<chaine-aleatoire>' smtp-url='<url-smtp>' \
+  --env-vars DATABASE_URL=secretref:db-url OIDC_CLIENT_SECRET=secretref:oidc-secret \
+             OIDC_ISSUER=https://login.microsoftonline.com/<id-du-tenant>/v2.0 OIDC_CLIENT_ID=<id-application> \
+             ADMIN_EMAILS=presidente@monclub.fr,tresorier@monclub.fr \
              SESSION_SECRET=secretref:session-secret SMTP_URL=secretref:smtp-url \
              PUBLIC_URL=https://<adresse-publique> MAIL_FROM='Concours <inscriptions@monclub.fr>'
 ```

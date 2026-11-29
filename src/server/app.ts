@@ -1,24 +1,18 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { zValidator as baseValidator } from '@hono/zod-validator';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
-import { Hono, type Context } from 'hono';
-import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
+import { adminAuth, type AuthConfig } from './auth';
 import type { Db } from './db';
 import { archers, departs, entries, settings, type Archer, type Settings } from './db/schema';
 import { confirmationMail, linkMail, promotionMail } from './emails';
 import type { Mail, Mailer } from './mailer';
 import { addEntry, archerFace, cancelEntry, departPlan, departSummaries, HttpError, ianseoEntries, promoteWaiting, type EntryWithArcher } from './registrations';
 
-export type AppConfig = {
-  adminPassword: string;
-  sessionSecret: string;
-  publicUrl: string;
-};
-
-const ADMIN_COOKIE = 'greffark_admin';
+export type AppConfig = AuthConfig;
 
 z.config(z.locales.fr());
 
@@ -65,12 +59,6 @@ const departSchema = z.object({
   buttes: z.number().int().min(1).max(100),
   position: z.number().int().min(1).max(20),
 });
-
-function sameSecret(a: string, b: string): boolean {
-  const ha = createHash('sha256').update(a).digest();
-  const hb = createHash('sha256').update(b).digest();
-  return timingSafeEqual(ha, hb);
-}
 
 export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; config: AppConfig }) {
   const app = new Hono();
@@ -123,11 +111,6 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     const [archer] = await db.select().from(archers).where(eq(archers.token, token));
     if (!archer) throw new HttpError(404, 'Inscription introuvable');
     return archer;
-  };
-
-  const requireAdmin = async (c: Context) => {
-    const value = await getSignedCookie(c, config.sessionSecret, ADMIN_COOKIE);
-    if (value !== 'admin') throw new HttpError(401, 'Connexion requise');
   };
 
   app.onError((err, c) => {
@@ -218,30 +201,9 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     return c.json(await publicArcher(archer));
   });
 
-  app.post('/api/admin/login', zValidator('json', z.object({ password: z.string() })), async (c) => {
-    if (!config.adminPassword || !sameSecret(c.req.valid('json').password, config.adminPassword)) {
-      await new Promise((r) => setTimeout(r, 500));
-      throw new HttpError(401, 'Mot de passe incorrect');
-    }
-    await setSignedCookie(c, ADMIN_COOKIE, 'admin', config.sessionSecret, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure: config.publicUrl.startsWith('https://'),
-      path: '/',
-      maxAge: 60 * 60 * 12,
-    });
-    return c.json({ ok: true });
-  });
-
-  app.post('/api/admin/logout', (c) => {
-    deleteCookie(c, ADMIN_COOKIE, { path: '/' });
-    return c.json({ ok: true });
-  });
-
-  app.use('/api/admin/*', async (c, next) => {
-    if (c.req.path !== '/api/admin/login' && c.req.path !== '/api/admin/logout') await requireAdmin(c);
-    await next();
-  });
+  const auth = adminAuth(config);
+  app.use('/api/admin/*', auth.requireAdmin);
+  app.route('/', auth.routes);
 
   app.get('/api/admin/overview', async (c) => {
     const rows = await db

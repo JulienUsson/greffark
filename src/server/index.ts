@@ -22,11 +22,21 @@ await seed(db);
 const smtpUrl = process.env.SMTP_URL;
 const mailer = smtpUrl ? new SmtpMailer(smtpUrl, env('MAIL_FROM')) : new ConsoleMailer();
 
+const oidc = process.env.OIDC_ISSUER
+  ? {
+      issuer: env('OIDC_ISSUER'),
+      clientId: env('OIDC_CLIENT_ID'),
+      clientSecret: env('OIDC_CLIENT_SECRET'),
+      allowedEmails: env('ADMIN_EMAILS').split(','),
+    }
+  : undefined;
+
 const app = createApp({
   db,
   mailer,
   config: {
-    adminPassword: env('ADMIN_PASSWORD'),
+    adminPassword: oidc ? undefined : env('ADMIN_PASSWORD'),
+    oidc,
     sessionSecret: env('SESSION_SECRET'),
     publicUrl: env('PUBLIC_URL', 'http://localhost:3000'),
   },
