@@ -120,6 +120,41 @@ describe('inscriptions', () => {
   });
 });
 
+describe('mandat', () => {
+  it('ferme les inscriptions après la date limite', async () => {
+    await db.update(schema.settings).set({ registrationDeadline: '2020-01-01' });
+    expect((await register()).status).toBe(403);
+    const pub = await (await app.request('/api/public')).json();
+    expect(pub.settings.registrationOpen).toBe(false);
+  });
+
+  it('refuse une catégorie exclue du concours', async () => {
+    await db.update(schema.settings).set({ excludedCategories: 'U11' });
+    const res = await register({ ageCategory: 'U11' });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("n'est pas ouverte");
+  });
+
+  it('publie les horaires, la capacité et les logos', async () => {
+    const cookie = await adminCookie();
+    await app.request(
+      `/api/admin/departs/${departIds[0]}`,
+      json('PUT', { label: 'Départ 1', buttes: 15, position: 1, day: 'Samedi', greffe: '13h15', warmup: '13h45', results: '18h30' }, cookie),
+    );
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const upload = await app.request('/api/admin/assets', json('POST', { kind: 'header-left', mime: 'image/png', data: png.toString('base64') }, cookie));
+    expect(upload.status).toBe(201);
+    const { id } = await upload.json();
+    const pub = await (await app.request('/api/public')).json();
+    expect(pub.departs[0]).toMatchObject({ day: 'Samedi', greffe: '13h15', warmup: '13h45', results: '18h30', capacity: 60 });
+    expect(pub.assets).toEqual([{ id, kind: 'header-left', position: expect.any(Number) }]);
+    const image = await app.request(`/api/assets/${id}`);
+    expect(image.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await image.arrayBuffer()).equals(png)).toBe(true);
+    expect((await app.request('/api/admin/assets', json('POST', { kind: 'partner', mime: 'image/png', data: 'x' }))).status).toBe(401);
+  });
+});
+
 describe('administration', () => {
   it('protège les routes par mot de passe', async () => {
     expect((await app.request('/api/admin/overview')).status).toBe(401);
