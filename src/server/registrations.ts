@@ -32,18 +32,18 @@ function countsOf(list: EntryWithArcher[]): FaceCounts {
   return countFaces(list.map(({ archer }) => ({ face: archerFace(archer) })));
 }
 
-export async function addEntry(tx: Tx, archer: Archer, departId: number): Promise<Entry> {
+export async function addEntry(tx: Tx, archer: Archer, departId: number, { force = false } = {}): Promise<Entry> {
   const depart = await lockDepart(tx, departId);
   if (!depart) throw new HttpError(404, 'Départ inconnu');
   const [existing] = await tx
     .select()
     .from(entries)
     .where(and(eq(entries.archerId, archer.id), eq(entries.departId, departId)));
-  if (existing && existing.status !== 'cancelled') return existing;
+  if (existing && existing.status !== 'cancelled' && !(force && existing.status === 'waiting')) return existing;
   const confirmed = await departEntries(tx, departId, 'confirmed');
   const counts = countsOf(confirmed);
   counts[archerFace(archer)]++;
-  const status: EntryStatus = fits(counts, depart.buttes) ? 'confirmed' : 'waiting';
+  const status: EntryStatus = force || fits(counts, depart.buttes) ? 'confirmed' : 'waiting';
   if (existing) {
     const [updated] = await tx
       .update(entries)

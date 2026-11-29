@@ -82,13 +82,31 @@ const assetSchema = z.object({
   data: z.base64().max(1_400_000),
 });
 
+const adminRegistrationSchema = z
+  .object({
+    licence: z.string().trim().min(4).max(12),
+    lastName: z.string().trim().min(1).max(80),
+    firstName: z.string().trim().min(1).max(80),
+    sex: z.enum(['F', 'H']),
+    club: z.string().trim().min(2).max(120),
+    weapon: z.enum(['CL', 'CO', 'BB']),
+    ageCategory: z.enum(AGE_CATEGORIES.map((c) => c.code) as [string, ...string[]]),
+    trispot: z.boolean().default(false),
+    email: z.union([z.email().max(200), z.literal('')]).default(''),
+    phone: z.string().trim().max(30).default(''),
+    departIds: z.array(z.number().int()).min(1).max(10),
+    force: z.boolean().default(false),
+    sendEmail: z.boolean().default(false),
+  })
+  .refine((r) => isValidCombination(r.weapon as Weapon, r.ageCategory), { message: "Cette catégorie n'existe pas pour cette arme" });
+
 const isOpen = (s: Settings) => s.registrationOpen && !deadlinePassed(s.registrationDeadline);
 
 export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; config: AppConfig }) {
   const app = new Hono();
 
   const send = async (mails: Mail[]) => {
-    for (const mail of mails) {
+    for (const mail of mails.filter((m) => m.to)) {
       try {
         await mailer.send(mail);
       } catch (err) {
@@ -300,6 +318,38 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   app.put('/api/admin/settings', zValidator('json', settingsSchema), async (c) => {
     await db.update(settings).set(c.req.valid('json')).where(eq(settings.id, 1));
     return c.json(await getSettings());
+  });
+
+  app.post('/api/admin/registrations', zValidator('json', adminRegistrationSchema), async (c) => {
+    const body = c.req.valid('json');
+    const licence = normalizeLicence(body.licence);
+    const [existing] = await db.select().from(archers).where(eq(archers.licence, licence));
+    const archer = await db.transaction(async (tx) => {
+      let target = existing;
+      if (!target) {
+        const [created] = await tx
+          .insert(archers)
+          .values({
+            token: randomBytes(24).toString('base64url'),
+            licence,
+            lastName: body.lastName,
+            firstName: body.firstName,
+            sex: body.sex,
+            club: body.club,
+            weapon: body.weapon,
+            ageCategory: body.ageCategory,
+            trispot: body.trispot && trispotAllowed(body.weapon as Weapon, body.ageCategory),
+            email: body.email.toLowerCase(),
+            phone: body.phone,
+          })
+          .returning();
+        target = created!;
+      }
+      for (const departId of [...new Set(body.departIds)]) await addEntry(tx, target, departId, { force: body.force });
+      return target;
+    });
+    if (body.sendEmail) await send([confirmationMail(await getSettings(), archer, await archerEntries(archer.id), config.publicUrl)]);
+    return c.json({ existing: Boolean(existing), archer: await publicArcher(archer) }, existing ? 200 : 201);
   });
 
   app.post('/api/admin/assets', zValidator('json', assetSchema), async (c) => {
