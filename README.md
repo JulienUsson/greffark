@@ -128,6 +128,25 @@ Le paiement se pointe au greffe dans Ianseo : Participants ⇒ Accréditation �
 
 ## Déploiement sur Azure
 
+### Le plus simple : le script, depuis Azure Cloud Shell
+
+Ouvrir https://shell.azure.com (Bash), puis :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/JulienUsson/greffark/main/scripts/deploy-azure.sh -o deploy-azure.sh
+bash deploy-azure.sh
+```
+
+En une dizaine de minutes, le script crée dans la région France Central un groupe de ressources `greffark`, une base PostgreSQL (plus petite taille) et l'application dans Azure Container Apps. Il affiche ensuite l'adresse du site et le mot de passe d'administration.
+Les mots de passe sont gardés dans `~/greffark-azure.env` (dans Cloud Shell). Relancer le script met Greffark à jour avec la dernière image.
+Variables possibles : `LOCATION`, `RG`, `IMAGE`.
+
+Le script démarre sans emails (ils sont écrits dans les journaux) et avec le mot de passe d'administration : ajouter ensuite `SMTP_URL`, `MAIL_FROM` et la connexion Microsoft (voir plus haut) avec `az containerapp update`.
+
+Pour tout supprimer : `az group delete -n greffark`.
+
+### En détail
+
 L'appli est un seul conteneur Docker (port 3000) avec une base Postgres. À chaque push sur `main`, la CI publie l'image `ghcr.io/<propriétaire>/greffark:latest`.
 
 Ressources conseillées, dans la région **France Central** pour garder les données en France :
