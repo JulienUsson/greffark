@@ -145,6 +145,26 @@ Le script démarre sans emails (ils sont écrits dans les journaux) et avec le m
 
 Pour tout supprimer : `az group delete -n greffark`.
 
+### Domaine, connexion Microsoft et emails
+
+Une fois l'application déployée, toujours dans Cloud Shell :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/JulienUsson/greffark/main/scripts/azure-domaine.sh -o azure-domaine.sh
+bash azure-domaine.sh
+```
+
+Le script demande le nom de domaine du site (ex : `arclubland.usson.dev`) et les emails autorisés à l'administration, puis :
+
+1. crée l'application Entra ID « Greffark » (connexion Microsoft à l'administration, et identifiant SMTP) ;
+2. crée Azure Communication Services Email avec ce domaine comme domaine d'envoi (données en France) ;
+3. **affiche les enregistrements DNS à ajouter** : un A vers l'IP de l'environnement, un TXT `asuid` pour le site, et les TXT/CNAME de vérification, SPF et DKIM pour les emails (plus un DMARC conseillé). Un enregistrement A plutôt qu'un CNAME permet au même nom de porter les TXT des emails ;
+4. attend que vous les ayez ajoutés, vérifie le domaine d'envoi et crée l'expéditeur `inscriptions@<domaine>` ;
+5. rattache le domaine au site avec un certificat HTTPS géré par Azure ;
+6. règle Greffark : `OIDC_*`, `ADMIN_EMAILS`, `SMTP_URL` (avec `?authMethod=LOGIN`, exigé par Azure), `MAIL_FROM`, `PUBLIC_URL`.
+
+Variables possibles : `DOMAIN`, `ADMIN_EMAILS`, `SENDER` (par défaut `inscriptions`), `SENDER_NAME`.
+
 ### En détail
 
 L'appli est un seul conteneur Docker (port 3000) avec une base Postgres. À chaque push sur `main`, la CI publie l'image `ghcr.io/<propriétaire>/greffark:latest`.
