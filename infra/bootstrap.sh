@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'echo "Erreur ligne $LINENO : $BASH_COMMAND" >&2' ERR
 
 REPO="${REPO:-JulienUsson/greffark}"
 RG="${RG:-greffark}"
@@ -31,7 +32,7 @@ RG_ID=$(az group show --name "$RG" --query id -o tsv)
 
 STORAGE=$(az storage account list --resource-group "$RG" --query "[?tags.purpose=='tfstate'].name | [0]" -o tsv)
 if [ -z "$STORAGE" ]; then
-  STORAGE="greffarktf$(tr -dc a-z0-9 </dev/urandom | head -c 8)"
+  STORAGE="greffarktf$(printf '%04x%04x' "$RANDOM" "$RANDOM")"
   echo "Création du stockage de l'état OpenTofu : $STORAGE"
   az storage account create --name "$STORAGE" --resource-group "$RG" --location "$LOCATION" \
     --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
