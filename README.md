@@ -95,6 +95,8 @@ Les migrations sont appliquées automatiquement au démarrage du serveur.
 
 Quand `OIDC_ISSUER` est renseigné, l'administration se fait uniquement avec un compte Microsoft du club, et seuls les emails listés dans `ADMIN_EMAILS` sont acceptés (sans tenir compte de la casse).
 
+Sur Azure, tout cela est créé et réglé par OpenTofu (voir « Déploiement sur Azure »). Les étapes ci-dessous servent pour un autre hébergement.
+
 1. Portail Azure ⇒ Microsoft Entra ID ⇒ Inscriptions d'applications ⇒ Nouvelle inscription.
    - Nom : Greffark. Types de comptes : « Comptes dans cet annuaire organisationnel uniquement ».
    - URI de redirection : plateforme **Web**, `https://<adresse-publique>/api/admin/oidc/callback`.
@@ -128,79 +130,83 @@ Le paiement se pointe au greffe dans Ianseo : Participants ⇒ Accréditation �
 
 ## Déploiement sur Azure
 
-### Le plus simple : le script, depuis Azure Cloud Shell
+Toute l'infrastructure est décrite en OpenTofu dans [`infra/`](infra), dans la région France Central :
 
-Ouvrir https://shell.azure.com (Bash), puis :
+- base **PostgreSQL** serveur flexible (Burstable B1ms) ;
+- **Azure Container Apps** qui fait tourner l'image publiée par la CI ;
+- domaine du site avec certificat HTTPS géré par Azure ;
+- **Azure Communication Services Email**, utilisé en SMTP, avec le domaine comme domaine d'envoi ;
+- application **Entra ID** « Greffark » pour la connexion à l'administration et l'identifiant SMTP.
+
+Personne n'applique rien à la main : GitHub Actions se connecte à Azure par fédération OIDC (aucun secret Azure stocké dans GitHub).
+
+- Sur une pull request, le job `plan` montre ce qui va changer.
+- Sur `main`, le job `deploy` construit l'image puis lance `tofu apply` avec l'image de ce commit.
+
+Le résumé du job affiche l'adresse du site et les enregistrements DNS.
+
+### Mise en route (une seule fois)
+
+1. Ouvrir https://shell.azure.com (Bash) avec un compte administrateur de l'abonnement et de l'annuaire, puis :
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/JulienUsson/greffark/main/infra/bootstrap.sh -o bootstrap.sh
+   bash bootstrap.sh
+   ```
+
+   Le script crée :
+
+   - le groupe de ressources `greffark` ;
+   - le stockage de l'état OpenTofu (versionné, sans clé d'accès) ;
+   - l'identité `greffark-github`, reconnue seulement pour les jobs de `main` et des pull requests de ce dépôt. Ses droits :
+     - contributeur sur le groupe `greffark` uniquement ;
+     - droit d'y attribuer le seul rôle Contributeur (à l'application Greffark pour l'envoi SMTP) ;
+     - droit de créer et gérer ses propres applications Entra ID (`Application.ReadWrite.OwnedBy`).
+
+   Variables possibles : `REPO`, `RG`, `LOCATION`.
+
+2. Dans GitHub, Settings ⇒ Secrets and variables ⇒ Actions, ajouter ce que le script affiche :
+
+   - **variables** `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `TFSTATE_STORAGE` ;
+   - **secret** `ADMIN_EMAILS` (comptes Microsoft autorisés à l'administration, séparés par des virgules).
+
+3. Relancer le dernier workflow CI de `main`. Le premier déploiement prend une dizaine de minutes : Greffark répond alors sur l'adresse Azure (`https://greffark.<…>.azurecontainerapps.io`), avec la connexion Microsoft, mais sans emails (ils sont écrits dans les journaux).
+
+### Domaine et emails
+
+1. Ajouter dans la zone DNS du domaine les enregistrements listés dans le résumé du job `deploy` (ou `tofu output dns_records`) :
+   - un A vers l'IP de l'environnement et un TXT `asuid` pour le site ;
+   - les TXT/CNAME de vérification, SPF et DKIM pour les emails ;
+   - un DMARC conseillé.
+
+   Un enregistrement A plutôt qu'un CNAME permet au même nom de porter les TXT des emails.
+2. Passer `dns_ready = true` dans [`infra/terraform.tfvars`](infra/terraform.tfvars) et fusionner. OpenTofu :
+   - fait vérifier le domaine d'envoi et le rattache à Communication Services ;
+   - lie le domaine au site avec un certificat géré ;
+   - active `SMTP_URL` et passe `PUBLIC_URL` sur le domaine.
+
+   Si la vérification échoue parce que le DNS n'a pas encore propagé, relancer le job `deploy`.
+
+Le domaine, l'expéditeur (`inscriptions` par défaut) et l'image se règlent dans [`infra/variables.tf`](infra/variables.tf).
+
+### Vérifier en local
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/JulienUsson/greffark/main/scripts/deploy-azure.sh -o deploy-azure.sh
-bash deploy-azure.sh
+cd infra
+tofu init -backend=false
+tofu validate
+tofu test
 ```
 
-En une dizaine de minutes, le script crée dans la région France Central un groupe de ressources `greffark`, une base PostgreSQL (plus petite taille) et l'application dans Azure Container Apps. Il affiche ensuite l'adresse du site et le mot de passe d'administration.
-Les mots de passe sont gardés dans `~/greffark-azure.env` (dans Cloud Shell). Relancer le script met Greffark à jour avec la dernière image.
-Variables possibles : `LOCATION`, `RG`, `IMAGE`.
+Les tests utilisent des fournisseurs simulés : ils vérifient les deux phases (avant et après le DNS) sans toucher à Azure.
 
-Le script démarre sans emails (ils sont écrits dans les journaux) et avec le mot de passe d'administration : ajouter ensuite `SMTP_URL`, `MAIL_FROM` et la connexion Microsoft (voir plus haut) avec `az containerapp update`.
+### Tout supprimer
 
-Pour tout supprimer : `az group delete -n greffark`.
-
-### Domaine, connexion Microsoft et emails
-
-Une fois l'application déployée, toujours dans Cloud Shell :
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/JulienUsson/greffark/main/scripts/azure-domaine.sh -o azure-domaine.sh
-bash azure-domaine.sh
-```
-
-Le script demande le nom de domaine du site (ex : `arclubland.usson.dev`) et les emails autorisés à l'administration, puis :
-
-1. crée l'application Entra ID « Greffark » (connexion Microsoft à l'administration, et identifiant SMTP) ;
-2. crée Azure Communication Services Email avec ce domaine comme domaine d'envoi (données en France) ;
-3. **affiche les enregistrements DNS à ajouter** : un A vers l'IP de l'environnement, un TXT `asuid` pour le site, et les TXT/CNAME de vérification, SPF et DKIM pour les emails (plus un DMARC conseillé). Un enregistrement A plutôt qu'un CNAME permet au même nom de porter les TXT des emails ;
-4. attend que vous les ayez ajoutés, vérifie le domaine d'envoi et crée l'expéditeur `inscriptions@<domaine>` ;
-5. rattache le domaine au site avec un certificat HTTPS géré par Azure ;
-6. règle Greffark : `OIDC_*`, `ADMIN_EMAILS`, `SMTP_URL` (avec `?authMethod=LOGIN`, exigé par Azure), `MAIL_FROM`, `PUBLIC_URL`.
-
-Variables possibles : `DOMAIN`, `ADMIN_EMAILS`, `SENDER` (par défaut `inscriptions`), `SENDER_NAME`.
-
-### En détail
-
-L'appli est un seul conteneur Docker (port 3000) avec une base Postgres. À chaque push sur `main`, la CI publie l'image `ghcr.io/<propriétaire>/greffark:latest`.
-
-Ressources conseillées, dans la région **France Central** pour garder les données en France :
-
-- **Azure Database for PostgreSQL – serveur flexible**, plus petite taille (Burstable B1ms), base `greffark`.
-- **Azure Container Apps** avec l'image ci-dessus, entrée HTTP externe sur le port 3000, 1 réplique minimum pendant la période d'inscription.
-- **Azure Communication Services – Email** pour les emails, utilisé en SMTP (`smtp.azurecomm.net`, port 587) via `SMTP_URL`.
-
-Exemple avec la CLI `az` (à adapter : noms, mots de passe, image) :
-
-```sh
-az group create -n greffark -l francecentral
-az postgres flexible-server create -g greffark -n greffark-db -l francecentral \
-  --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
-  --admin-user greffark --admin-password '<mot-de-passe>' --public-access 0.0.0.0
-az postgres flexible-server db create -g greffark -s greffark-db -d greffark
-az containerapp env create -g greffark -n greffark-env -l francecentral
-az containerapp create -g greffark -n greffark --environment greffark-env \
-  --image ghcr.io/<propriétaire>/greffark:latest --target-port 3000 --ingress external \
-  --min-replicas 1 --max-replicas 1 \
-  --secrets db-url='postgres://greffark:<mot-de-passe>@greffark-db.postgres.database.azure.com:5432/greffark?sslmode=require' \
-            oidc-secret='<secret-client-entra>' session-secret='<chaine-aleatoire>' smtp-url='<url-smtp>' \
-  --env-vars DATABASE_URL=secretref:db-url OIDC_CLIENT_SECRET=secretref:oidc-secret \
-             OIDC_ISSUER=https://login.microsoftonline.com/<id-du-tenant>/v2.0 OIDC_CLIENT_ID=<id-application> \
-             ADMIN_EMAILS=presidente@monclub.fr,tresorier@monclub.fr \
-             SESSION_SECRET=secretref:session-secret SMTP_URL=secretref:smtp-url \
-             PUBLIC_URL=https://<adresse-publique> MAIL_FROM='Concours <inscriptions@monclub.fr>'
-```
-
-Si l'image GHCR est privée, ajouter les identifiants du registre (`--registry-server ghcr.io --registry-username … --registry-password …`) ou rendre le paquet public.
+`az group delete -n greffark`, puis supprimer dans Entra ID les applications « Greffark » et « greffark-github ».
 
 ## Après le concours
 
-Administration ⇒ Exports ⇒ « Supprimer toutes les inscriptions » efface les données personnelles des archers. Pensez aussi à arrêter ou supprimer les ressources Azure.
+Administration ⇒ Exports ⇒ « Supprimer toutes les inscriptions » efface les données personnelles des archers. Pensez aussi à supprimer les ressources Azure (voir plus haut).
 
 ## Licence
 
