@@ -17,7 +17,7 @@ const empty = {
 
 type Result = { existing: boolean; archer: { lastName: string; firstName: string; entries: { label: string; status: EntryStatus }[] } };
 
-export function AddArcher({ departs, onDone }: { departs: AdminDepart[]; onDone: () => void }) {
+export function AddArcher({ competitionId, departs, onDone }: { competitionId: number; departs: AdminDepart[]; onDone: () => void }) {
   const [form, setForm] = useState(empty);
   const [departIds, setDepartIds] = useState<number[]>([]);
   const [force, setForce] = useState(false);
@@ -36,7 +36,7 @@ export function AddArcher({ departs, onDone }: { departs: AdminDepart[]; onDone:
     setBusy(true);
     setMessage(undefined);
     try {
-      const res = await api<Result>('/api/admin/registrations', {
+      const res = await api<Result>(`/api/admin/competitions/${competitionId}/registrations`, {
         method: 'POST',
         body: { ...form, trispot: canTrispot && form.trispot, departIds, force, sendEmail: sendEmail && form.email !== '' },
       });

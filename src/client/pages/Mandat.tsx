@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { allowedCategories, dayGroups, formatDate, PAYMENT_METHODS, splitList, youthRange } from '../../shared/mandat';
 import { api, formatPrice, type Asset, type PublicData } from '../api';
 import { useAsync } from '../components';
@@ -35,9 +35,10 @@ function mapsUrl(coordinates: string) {
 }
 
 export function Mandat() {
-  const { data, error } = useAsync(() => api<PublicData>('/api/public'), []);
+  const { slug = '' } = useParams();
+  const { data, error } = useAsync(() => api<PublicData>(`/api/competitions/${slug}`), [slug]);
   const [qr, setQr] = useState<string>();
-  const formUrl = `${window.location.origin}/`;
+  const formUrl = `${window.location.origin}/c/${slug}`;
 
   useEffect(() => {
     QRCode.toString(formUrl, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }).then(setQr);
@@ -61,7 +62,7 @@ export function Mandat() {
   return (
     <div className="mandat-screen">
       <div className="mandat-toolbar no-print">
-        <Link to="/">← Inscription</Link>
+        <Link to={`/c/${slug}`}>← Inscription</Link>
         <button onClick={() => window.print()}>Imprimer ou enregistrer en PDF</button>
       </div>
 

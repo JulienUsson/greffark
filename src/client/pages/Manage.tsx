@@ -7,8 +7,9 @@ import { Brand, FaceBadge, StatusPill, useAsync } from '../components';
 export function Manage() {
   const { token } = useParams();
   const [search] = useSearchParams();
-  const pub = useAsync(() => api<PublicData>('/api/public'), []);
   const reg = useAsync(() => api<MyRegistration>(`/api/registrations/${token}`), [token]);
+  const slug = reg.data?.competition.slug;
+  const pub = useAsync(() => (slug ? api<PublicData>(`/api/competitions/${slug}`) : Promise.resolve(undefined)), [slug]);
   const [busy, setBusy] = useState<number>();
   const [error, setError] = useState<string>();
 

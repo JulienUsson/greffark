@@ -2,15 +2,17 @@
 
 Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec plan des cibles automatique et export vers [I@nseo](https://ianseo.net).
 
+- Plusieurs concours : chaque concours a sa page (`/c/<adresse>`), ses départs, ses inscrits, son mandat et ses logos. Un nouveau concours peut reprendre les paramètres d'un précédent.
+- Historique : un concours archivé garde ses statistiques (inscrits par départ, arme, catégorie et club) sans aucune donnée personnelle, visibles sur la page d'accueil.
 - Formulaire public : licence, arme, catégorie, blason (40 cm ou trispot quand c'est possible), un ou plusieurs départs.
 - Places restantes affichées **par départ et par blason**, calculées à partir des cibles réellement disponibles.
 - Liste d'attente automatique : quand une place se libère, le premier archer en attente dont le blason rentre est inscrit et prévenu par email.
 - Paiement au greffe : l'appli affiche le montant (tarif jeune U11 à U21, adulte, débutant/découverte) mais n'encaisse rien.
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
-- Mandat du concours généré à partir des paramètres (page `/mandat`, imprimable en A4 ou enregistrable en PDF), avec QR code vers le formulaire.
+- Mandat du concours généré à partir des paramètres (page `/c/<adresse>/mandat`, imprimable en A4 ou enregistrable en PDF), avec QR code vers le formulaire.
 - Ajout manuel d'archers depuis l'administration (inscription par téléphone ou sur place) : email facultatif, toutes catégories, même inscriptions fermées, avec option pour inscrire sur un départ complet. Une licence déjà inscrite reçoit les départs ajoutés.
 - Base des licenciés FFTA facultative : le formulaire se complète à partir de la licence et du nom, et la liste des inscrits signale les licences à contrôler.
-- Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
+- Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, archivage après le concours.
 
 ## Règles de placement
 
@@ -39,7 +41,7 @@ Les codes de catégories et de blasons suivent le module « Règlement français
 
 ## Mandat
 
-La page `/mandat` reprend la mise en page d'un mandat de club et se remplit avec Administration ⇒ Paramètres :
+La page `/c/<adresse>/mandat` reprend la mise en page d'un mandat de club et se remplit avec Administration ⇒ Paramètres :
 
 - en-tête : logo du club, club organisateur, nom du concours, dates, logo à droite (ex : CRJ) ;
 - invitation avec le lieu et un lien vers les coordonnées GPS, arbitres, encart mis en avant ;
@@ -62,7 +64,7 @@ npm install
 npm run dev
 ```
 
-- Formulaire : http://localhost:5173
+- Concours : http://localhost:5173
 - Administration : http://localhost:5173/admin (mot de passe `ADMIN_PASSWORD` tant que `OIDC_ISSUER` est vide)
 
 Sans `SMTP_URL`, les emails sont affichés dans la console du serveur.
@@ -124,7 +126,7 @@ Protection des données :
 
 - seuls la licence, le nom, le prénom, le sexe, l'année de naissance, le club et le statut sont gardés ; la date de naissance complète n'est pas stockée ;
 - la recherche publique ne répond que si la licence **et** le nom correspondent, ne renvoie jamais l'année de naissance, et est limitée à 20 recherches par adresse IP toutes les 10 minutes ;
-- « Supprimer la base » l'efface à tout moment, et « Supprimer toutes les inscriptions » l'efface aussi.
+- la base est commune à tous les concours ; « Supprimer la base » l'efface à tout moment, et elle est effacée quand le dernier concours en cours est archivé.
 
 Le fichier est confié par la FFTA aux organisateurs pour Ianseo : vérifier que les conditions de l'espace dirigeant permettent cet usage avant de l'importer.
 
@@ -233,7 +235,9 @@ Mettre `paused = true` dans `infra/terraform.tfvars` et fusionner : le déploiem
 
 ## Après le concours
 
-Administration ⇒ Exports ⇒ « Supprimer toutes les inscriptions » efface les données personnelles des archers et la base des licenciés FFTA. Pensez aussi à supprimer les ressources Azure (voir plus haut).
+Administration ⇒ le concours ⇒ Exports ⇒ « Archiver le concours » : il passe dans l'historique avec ses statistiques (nombre d'archers, tirs par départ, armes, catégories, clubs) et les archers, leurs inscriptions et leurs coordonnées sont supprimés. La base des licenciés FFTA est supprimée quand plus aucun concours n'est en cours.
+
+Pour le concours suivant : Administration ⇒ « Nouveau concours », en reprenant les paramètres du précédent (lieu, tarifs, mandat, départs et horaires, logos). Les dates, la date limite et les jours des départs sont à renseigner. Pensez aussi à supprimer les ressources Azure (voir plus haut).
 
 ## Licence
 

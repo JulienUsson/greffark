@@ -43,7 +43,7 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
           {adding ? 'Fermer' : 'Ajouter un archer'}
         </button>
       </div>
-      {adding && <AddArcher departs={data.departs} onDone={onChange} />}
+      {adding && <AddArcher competitionId={data.settings.id} departs={data.departs} onDone={onChange} />}
       {error && <div className="alert error">{error}</div>}
       <div className="card table-wrap" style={{ padding: 0 }}>
         <table>
