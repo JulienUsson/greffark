@@ -106,6 +106,7 @@ run "before_dns" {
 
   variables {
     dns_ready = false
+    paused    = false
   }
 
   assert {
@@ -127,6 +128,7 @@ run "after_dns" {
 
   variables {
     dns_ready = true
+    paused    = false
   }
 
   assert {
