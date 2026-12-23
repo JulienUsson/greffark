@@ -1,0 +1,148 @@
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      tenant_id       = "00000000-0000-0000-0000-000000000001"
+      subscription_id = "00000000-0000-0000-0000-000000000002"
+    }
+  }
+  mock_data "azurerm_resource_group" {
+    defaults = {
+      location = "francecentral"
+    }
+  }
+  mock_resource "azurerm_container_app_environment" {
+    defaults = {
+      id                = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.App/managedEnvironments/greffark-env"
+      default_domain    = "happy-sea-123.francecentral.azurecontainerapps.io"
+      static_ip_address = "20.0.0.1"
+    }
+  }
+  mock_resource "azurerm_container_app" {
+    defaults = {
+      id                            = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.App/containerApps/greffark"
+      custom_domain_verification_id = "ABCDEF"
+    }
+  }
+  mock_resource "azurerm_postgresql_flexible_server" {
+    defaults = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.DBforPostgreSQL/flexibleServers/greffark-db-abc123"
+      fqdn = "greffark-db.postgres.database.azure.com"
+    }
+  }
+  mock_resource "azurerm_communication_service" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Communication/communicationServices/greffark-acs-abc123"
+    }
+  }
+  mock_resource "azurerm_email_communication_service" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Communication/emailServices/greffark-email-abc123"
+    }
+  }
+  mock_resource "azurerm_container_app_environment_managed_certificate" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.App/managedEnvironments/greffark-env/managedCertificates/greffark-domain"
+    }
+  }
+  mock_resource "azurerm_email_communication_service_domain" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Communication/emailServices/greffark-email-abc123/domains/arclubland.usson.dev"
+      verification_records = [{
+        domain = [{ name = "arclubland.usson.dev", type = "TXT", value = "ms-domain-verification=1", ttl = 3600 }]
+        spf    = [{ name = "arclubland.usson.dev", type = "TXT", value = "v=spf1 include:spf.protection.outlook.com -all", ttl = 3600 }]
+        dkim   = [{ name = "selector1-azurecomm-prod-net._domainkey", type = "CNAME", value = "selector1.example", ttl = 3600 }]
+        dkim2  = [{ name = "selector2-azurecomm-prod-net._domainkey", type = "CNAME", value = "selector2.example", ttl = 3600 }]
+        dmarc  = []
+      }]
+    }
+  }
+}
+
+mock_provider "azuread" {
+  mock_data "azuread_client_config" {
+    defaults = {
+      object_id = "33333333-3333-3333-3333-333333333333"
+    }
+  }
+  mock_resource "azuread_application_registration" {
+    defaults = {
+      id        = "/applications/22222222-2222-2222-2222-222222222222"
+      client_id = "11111111-1111-1111-1111-111111111111"
+    }
+  }
+  mock_resource "azuread_service_principal" {
+    defaults = {
+      object_id = "44444444-4444-4444-4444-444444444444"
+    }
+  }
+  mock_resource "azuread_application_password" {
+    defaults = {
+      value = "s3cr+t/=?"
+    }
+  }
+}
+
+mock_provider "azapi" {}
+
+mock_provider "random" {
+  mock_resource "random_string" {
+    defaults = {
+      result = "abc123"
+    }
+  }
+  mock_resource "random_password" {
+    defaults = {
+      result = "motdepasse"
+    }
+  }
+}
+
+variables {
+  admin_emails = "admin@example.org"
+}
+
+run "before_dns" {
+  command = plan
+
+  assert {
+    condition     = output.url == "https://greffark.happy-sea-123.francecentral.azurecontainerapps.io"
+    error_message = "Avant le DNS, l'adresse publique doit être celle d'Azure."
+  }
+  assert {
+    condition     = length(azurerm_container_app_custom_domain.main) == 0 && length(azapi_resource_action.verify_email_domain) == 0
+    error_message = "Rien ne doit dépendre du DNS tant que dns_ready vaut false."
+  }
+  assert {
+    condition     = !contains([for e in azurerm_container_app.greffark.template[0].container[0].env : e.name], "SMTP_URL")
+    error_message = "SMTP_URL ne doit pas être défini avant la vérification du domaine."
+  }
+}
+
+run "after_dns" {
+  command = apply
+
+  variables {
+    dns_ready = true
+  }
+
+  assert {
+    condition     = output.url == "https://arclubland.usson.dev"
+    error_message = "Après le DNS, l'adresse publique doit être le domaine."
+  }
+  assert {
+    condition     = length(output.dns_records) == 7 && output.dns_records[1].value == "ABCDEF"
+    error_message = "Les enregistrements DNS attendus manquent."
+  }
+  assert {
+    condition     = local.smtp_url == "smtp://greffark-acs-abc123.11111111-1111-1111-1111-111111111111.00000000-0000-0000-0000-000000000001:s3cr%2Bt%2F%3D%3F@smtp.azurecomm.net:587?authMethod=LOGIN"
+    error_message = "L'URL SMTP est mal construite."
+  }
+  assert {
+    condition     = contains([for e in azurerm_container_app.greffark.template[0].container[0].env : e.name], "SMTP_URL")
+    error_message = "SMTP_URL doit être défini une fois le domaine vérifié."
+  }
+  assert {
+    condition     = length(azapi_resource_action.verify_email_domain) == 4 && length(azapi_resource_action.bind_certificate) == 1
+    error_message = "Vérification du domaine email et liaison du certificat attendues."
+  }
+}

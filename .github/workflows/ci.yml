@@ -23,8 +23,24 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  infra:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+      - run: tofu fmt -check -recursive
+      - run: tofu init -input=false -backend=false
+      - run: tofu validate
+      - run: tofu test
+
   image:
-    needs: check
+    needs: [check, infra]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -44,3 +60,75 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
+
+  plan:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: tofu-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      ARM_USE_OIDC: true
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_admin_emails: ${{ secrets.ADMIN_EMAILS }}
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+      - run: tofu init -input=false -backend-config="resource_group_name=greffark" -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE }}"
+      - run: tofu plan -input=false -lock=false -var "image=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.event.pull_request.base.sha }}"
+
+  deploy:
+    needs: image
+    if: vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      ARM_USE_OIDC: true
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_admin_emails: ${{ secrets.ADMIN_EMAILS }}
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+      - run: tofu init -input=false -backend-config="resource_group_name=greffark" -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE }}"
+      - run: tofu apply -input=false -auto-approve -var "image=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.sha }}"
+      - name: Résumé
+        run: |
+          {
+            echo "## Greffark"
+            echo
+            echo "- Adresse : $(tofu output -raw url)"
+            echo "- Adresse Azure : $(tofu output -raw azure_url)"
+            echo
+            echo "### Enregistrements DNS à créer chez OVH"
+            echo
+            echo "| Type | Nom | Valeur |"
+            echo "| --- | --- | --- |"
+            tofu output -json dns_records | jq -r '.[] | "| \(.type) | `\(.name)` | `\(.value)` |"'
+          } >> "$GITHUB_STEP_SUMMARY"
