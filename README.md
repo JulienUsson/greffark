@@ -221,6 +221,12 @@ tofu test
 
 Les tests utilisent des fournisseurs simulés : ils vérifient les deux phases (avant et après le DNS) sans toucher à Azure.
 
+### Mettre en pause entre deux saisons
+
+Mettre `paused = true` dans `infra/terraform.tfvars` et fusionner : le déploiement supprime la base PostgreSQL et l'application, qui représentent l'essentiel du coût. Restent l'environnement (son adresse IP, donc le DNS ne change pas), le service d'emails, l'application Entra ID et le stockage de l'état OpenTofu, qui ne coûtent rien ou quelques centimes par mois.
+
+**La base est supprimée avec toutes ses données** (concours, inscriptions, base FFTA) : exporter ce qu'il faut garder avant. Pour reprendre, remettre `paused = false` : tout est recréé, base vide, et le certificat HTTPS est réémis en quelques minutes.
+
 ### Tout supprimer
 
 `az group delete -n greffark`, puis supprimer dans Entra ID les applications « Greffark » et « greffark-github ».

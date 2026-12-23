@@ -12,7 +12,8 @@ locals {
   app_name     = "greffark"
   azure_fqdn   = "${local.app_name}.${azurerm_container_app_environment.main.default_domain}"
   public_url   = var.dns_ready ? "https://${var.domain}" : "https://${local.azure_fqdn}"
-  database_url = "postgres://greffark:${random_password.postgres.result}@${azurerm_postgresql_flexible_server.main.fqdn}:5432/greffark?sslmode=require"
+  running      = !var.paused
+  database_url = "postgres://greffark:${random_password.postgres.result}@${try(azurerm_postgresql_flexible_server.main[0].fqdn, "")}:5432/greffark?sslmode=require"
   smtp_user    = "${azurerm_communication_service.main.name}.${azuread_application_registration.greffark.client_id}.${data.azurerm_client_config.current.tenant_id}"
   smtp_url     = "smtp://${local.smtp_user}:${urlencode(azuread_application_password.greffark.value)}@smtp.azurecomm.net:587?authMethod=LOGIN"
 }
@@ -36,6 +37,7 @@ resource "random_password" "session" {
 }
 
 resource "azurerm_postgresql_flexible_server" "main" {
+  count                         = local.running ? 1 : 0
   name                          = "greffark-pg-${random_string.suffix.result}"
   resource_group_name           = local.rg
   location                      = coalesce(var.postgres_location, local.location)
@@ -53,15 +55,17 @@ resource "azurerm_postgresql_flexible_server" "main" {
 }
 
 resource "azurerm_postgresql_flexible_server_firewall_rule" "azure_services" {
+  count            = local.running ? 1 : 0
   name             = "azure-services"
-  server_id        = azurerm_postgresql_flexible_server.main.id
+  server_id        = azurerm_postgresql_flexible_server.main[0].id
   start_ip_address = "0.0.0.0"
   end_ip_address   = "0.0.0.0"
 }
 
 resource "azurerm_postgresql_flexible_server_database" "greffark" {
+  count     = local.running ? 1 : 0
   name      = "greffark"
-  server_id = azurerm_postgresql_flexible_server.main.id
+  server_id = azurerm_postgresql_flexible_server.main[0].id
   charset   = "UTF8"
   collation = "en_US.utf8"
 }
@@ -148,6 +152,7 @@ resource "azurerm_container_app_environment" "main" {
 }
 
 resource "azurerm_container_app" "greffark" {
+  count                        = local.running ? 1 : 0
   name                         = local.app_name
   resource_group_name          = local.rg
   container_app_environment_id = azurerm_container_app_environment.main.id
@@ -242,9 +247,9 @@ resource "azurerm_container_app" "greffark" {
 }
 
 resource "azurerm_container_app_custom_domain" "main" {
-  count            = var.dns_ready ? 1 : 0
+  count            = var.dns_ready && local.running ? 1 : 0
   name             = var.domain
-  container_app_id = azurerm_container_app.greffark.id
+  container_app_id = azurerm_container_app.greffark[0].id
   depends_on       = [azurerm_communication_service_email_domain_association.main]
 
   lifecycle {
@@ -253,7 +258,7 @@ resource "azurerm_container_app_custom_domain" "main" {
 }
 
 resource "azurerm_container_app_environment_managed_certificate" "main" {
-  count                        = var.dns_ready ? 1 : 0
+  count                        = var.dns_ready && local.running ? 1 : 0
   name                         = "greffark-domain"
   container_app_environment_id = azurerm_container_app_environment.main.id
   subject_name                 = var.domain
@@ -262,9 +267,9 @@ resource "azurerm_container_app_environment_managed_certificate" "main" {
 }
 
 resource "azapi_resource_action" "bind_certificate" {
-  count       = var.dns_ready ? 1 : 0
+  count       = var.dns_ready && local.running ? 1 : 0
   type        = "Microsoft.App/containerApps@2024-03-01"
-  resource_id = azurerm_container_app.greffark.id
+  resource_id = azurerm_container_app.greffark[0].id
   method      = "PATCH"
   body = {
     properties = {
@@ -279,4 +284,24 @@ resource "azapi_resource_action" "bind_certificate" {
       }
     }
   }
+}
+
+moved {
+  from = azurerm_postgresql_flexible_server.main
+  to   = azurerm_postgresql_flexible_server.main[0]
+}
+
+moved {
+  from = azurerm_postgresql_flexible_server_firewall_rule.azure_services
+  to   = azurerm_postgresql_flexible_server_firewall_rule.azure_services[0]
+}
+
+moved {
+  from = azurerm_postgresql_flexible_server_database.greffark
+  to   = azurerm_postgresql_flexible_server_database.greffark[0]
+}
+
+moved {
+  from = azurerm_container_app.greffark
+  to   = azurerm_container_app.greffark[0]
 }

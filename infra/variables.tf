@@ -21,6 +21,12 @@ variable "dns_ready" {
   description = "Passer à true une fois les enregistrements DNS affichés par `dns_records` ajoutés."
 }
 
+variable "paused" {
+  type        = bool
+  default     = false
+  description = "Met Greffark en pause : supprime la base PostgreSQL (et toutes ses données) et l'application, pour ne plus rien payer. Repasser à false recrée tout, vide."
+}
+
 variable "admin_emails" {
   type        = string
   sensitive   = true
