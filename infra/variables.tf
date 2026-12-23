@@ -4,6 +4,12 @@ variable "resource_group_name" {
   description = "Groupe de ressources créé par bootstrap.sh, dans lequel GitHub Actions a les droits."
 }
 
+variable "postgres_location" {
+  type        = string
+  default     = null
+  description = "Région de la base PostgreSQL, si la taille B1ms n'est pas disponible dans celle du groupe de ressources pour cet abonnement."
+}
+
 variable "domain" {
   type        = string
   description = "Nom de domaine du site et de l'envoi des emails (ex : arclubland.usson.dev)."
