@@ -1,8 +1,9 @@
-import type { FaceCounts } from '../shared/buttes';
-import type { Face } from '../shared/categories';
-import type { LicenceCheck } from '../shared/licence';
+import type { FaceCounts } from "../shared/buttes";
+import type { Face } from "../shared/categories";
+import type { LicenceCheck } from "../shared/licence";
+import type { CompetitionStats } from "../shared/stats";
 
-export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
+export type EntryStatus = "confirmed" | "waiting" | "cancelled";
 
 export type MandatFields = {
   organizer: string;
@@ -24,14 +25,18 @@ export type PublicSettings = MandatFields & {
   dates: string;
   info: string;
   registrationOpen: boolean;
-  prices: { youth: number | null; adult: number | null; beginner: number | null };
+  prices: {
+    youth: number | null;
+    adult: number | null;
+    beginner: number | null;
+  };
   licenceLookup: boolean;
 };
 
 export type LicenceLookup = {
   lastName: string;
   firstName: string;
-  sex: 'F' | 'H';
+  sex: "F" | "H";
   club: string;
   ageCategory: string | null;
   canParticipate: boolean;
@@ -39,29 +44,88 @@ export type LicenceLookup = {
 
 export type LicenseesStatus = { count: number; importedAt: string | null };
 
-export type Schedule = { day: string; greffe: string; warmup: string; results: string };
+export type Schedule = {
+  day: string;
+  greffe: string;
+  warmup: string;
+  results: string;
+};
 
-export type PublicDepart = Schedule & { id: number; label: string; remaining: FaceCounts; waiting: number; capacity: number };
+export type PublicDepart = Schedule & {
+  id: number;
+  label: string;
+  remaining: FaceCounts;
+  waiting: number;
+  capacity: number;
+};
 
-export type Asset = { id: number; kind: 'header-left' | 'header-right' | 'partner'; position: number };
+export type Asset = {
+  id: number;
+  kind: "header-left" | "header-right" | "partner";
+  position: number;
+};
 
-export type PublicData = { settings: PublicSettings; departs: PublicDepart[]; assets: Asset[] };
+export type PublicData = {
+  slug: string;
+  archivedAt: string | null;
+  stats: CompetitionStats | null;
+  settings: PublicSettings;
+  departs: PublicDepart[];
+  assets: Asset[];
+};
+
+export type CompetitionSummary = {
+  slug: string;
+  name: string;
+  dates: string;
+  location: string;
+  registrationOpen: boolean;
+  registrationDeadline: string | null;
+};
+
+export type PublicList = {
+  competitions: CompetitionSummary[];
+  history: (CompetitionSummary & {
+    archivedAt: string;
+    stats: CompetitionStats | null;
+  })[];
+};
+
+export type AdminCompetition = CompetitionSummary & {
+  id: number;
+  archivedAt: string | null;
+  confirmed: number;
+  waiting: number;
+};
 
 export type MyRegistration = {
   licence: string;
   lastName: string;
   firstName: string;
-  sex: 'F' | 'H';
+  sex: "F" | "H";
   club: string;
   weapon: string;
   ageCategory: string;
   trispot: boolean;
   face: Face;
   email: string;
+  competition: { slug: string; name: string };
   entries: { departId: number; label: string; status: EntryStatus }[];
 };
 
-export type Settings = Omit<PublicSettings, 'licenceLookup'> & { priceYouth: number | null; priceAdult: number | null; priceBeginner: number | null };
+export type Settings = Omit<
+  PublicSettings,
+  "licenceLookup" | "registrationOpen" | "prices"
+> & {
+  id: number;
+  slug: string;
+  registrationOpen: boolean;
+  archivedAt: string | null;
+  stats: CompetitionStats | null;
+  priceYouth: number | null;
+  priceAdult: number | null;
+  priceBeginner: number | null;
+};
 
 export type AdminDepart = Schedule & {
   id: number;
@@ -95,14 +159,27 @@ export type AdminEntry = {
   };
 };
 
-export type Overview = { settings: Settings; departs: AdminDepart[]; entries: AdminEntry[] };
+export type Overview = {
+  settings: Settings;
+  departs: AdminDepart[];
+  assets: Asset[];
+  entries: AdminEntry[];
+};
 
 export type Plan = {
   depart: { id: number; label: string; buttes: number };
   buttes: {
     butte: number;
     kind: string;
-    positions: { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
+    positions: {
+      letter: string;
+      entryId: string;
+      name: string;
+      club: string;
+      face: Face;
+      weapon: string;
+      category: string;
+    }[];
   }[];
   monoClub: number;
   overflow: boolean;
@@ -118,13 +195,28 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
   const raw = init.body instanceof Blob;
   const res = await fetch(path, {
-    method: init.method ?? 'GET',
-    headers: init.body === undefined ? undefined : { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' },
-    body: init.body === undefined ? undefined : raw ? (init.body as Blob) : JSON.stringify(init.body),
-    credentials: 'same-origin',
+    method: init.method ?? "GET",
+    headers:
+      init.body === undefined
+        ? undefined
+        : {
+            "Content-Type": raw
+              ? "application/octet-stream"
+              : "application/json",
+          },
+    body:
+      init.body === undefined
+        ? undefined
+        : raw
+          ? (init.body as Blob)
+          : JSON.stringify(init.body),
+    credentials: "same-origin",
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -134,6 +226,6 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 }
 
 export function formatPrice(cents: number | null | undefined): string {
-  if (cents === null || cents === undefined) return 'tarif à préciser';
-  return `${(cents / 100).toFixed(2).replace('.', ',').replace(',00', '')} €`;
+  if (cents === null || cents === undefined) return "tarif à préciser";
+  return `${(cents / 100).toFixed(2).replace(".", ",").replace(",00", "")} €`;
 }

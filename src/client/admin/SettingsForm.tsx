@@ -2,8 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AGE_CATEGORIES } from '../../shared/categories';
 import { allowedCategories, PAYMENT_METHODS, splitList, youthRange } from '../../shared/mandat';
-import { api, type AdminDepart, type Asset, type Overview, type PublicData, type Schedule } from '../api';
-import { useAsync } from '../components';
+import { api, type AdminDepart, type Asset, type Overview, type Schedule } from '../api';
 
 const toEuros = (cents: number | null) => (cents === null ? '' : String(cents / 100).replace('.', ','));
 const toCents = (euros: string) => (euros.trim() === '' ? null : Math.round(Number(euros.replace(',', '.')) * 100));
@@ -30,6 +29,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
     payments: splitList(s.payments),
     excluded: splitList(s.excludedCategories),
     teams: s.teams,
+    slug: s.slug,
   });
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string }>();
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
@@ -41,7 +41,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
     e.preventDefault();
     try {
       const { payments, excluded, ...rest } = form;
-      await api('/api/admin/settings', {
+      await api(`/api/admin/competitions/${s.id}`, {
         method: 'PUT',
         body: {
           ...rest,
@@ -79,7 +79,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
       <form className="card" onSubmit={save}>
         <div className="summary">
           <h2>Concours</h2>
-          <Link to="/mandat" className="button secondary small">
+          <Link to={`/c/${data.settings.slug}/mandat`} className="button secondary small">
             Voir le mandat
           </Link>
         </div>
@@ -92,6 +92,13 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
           {text('organizer', 'Club organisateur', "ex : Ar'Club Land")}
           {text('name', 'Nom du concours', 'ex : Compétition 2x18m + CRJ')}
           {text('dates', 'Dates', 'ex : les 28 et 29 novembre 2026')}
+          <label className="field">
+            <span>Adresse de la page</span>
+            <input type="text" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={form.slug} onChange={(e) => set('slug', e.target.value)} />
+            <span className="hint">
+              {window.location.origin}/c/{form.slug || '…'} · lettres minuscules, chiffres et tirets. La changer casse les liens et QR codes déjà diffusés.
+            </span>
+          </label>
           <label className="field">
             <span>Date limite d'inscription</span>
             <input type="date" value={form.registrationDeadline} onChange={(e) => set('registrationDeadline', e.target.value)} />
@@ -145,13 +152,13 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
         {area('teams', 'Fiche équipes', 'Une équipe par ligne (ex : Équipe classique féminine). Laisser vide pour ne pas imprimer la fiche.', 4)}
         <button type="submit">Enregistrer</button>
       </form>
-      <Departs departs={data.departs} onChange={onChange} />
-      <Logos />
+      <Departs competitionId={s.id} departs={data.departs} onChange={onChange} />
+      <Logos competitionId={s.id} assets={data.assets} onChange={onChange} />
     </>
   );
 }
 
-function Departs({ departs, onChange }: { departs: AdminDepart[]; onChange: () => void }) {
+function Departs({ competitionId, departs, onChange }: { competitionId: number; departs: AdminDepart[]; onChange: () => void }) {
   const [error, setError] = useState<string>();
   const [info, setInfo] = useState<string>();
   const run = async (fn: () => Promise<unknown>) => {
@@ -187,7 +194,7 @@ function Departs({ departs, onChange }: { departs: AdminDepart[]; onChange: () =
         className="secondary"
         onClick={() =>
           run(() =>
-            api('/api/admin/departs', {
+            api(`/api/admin/competitions/${competitionId}/departs`, {
               method: 'POST',
               body: { label: `Départ ${departs.length + 1}`, buttes: 15, position: departs.length + 1 },
             }),
@@ -255,8 +262,7 @@ const KINDS: { kind: Asset['kind']; label: string; hint: string }[] = [
   { kind: 'partner', label: 'Partenaires', hint: 'En bas du mandat, dans l’ordre d’ajout' },
 ];
 
-function Logos() {
-  const pub = useAsync(() => api<PublicData>('/api/public'), []);
+function Logos({ competitionId, assets, onChange }: { competitionId: number; assets: Asset[]; onChange: () => void }) {
   const [error, setError] = useState<string>();
   const upload = async (kind: Asset['kind'], file: File) => {
     setError(undefined);
@@ -269,17 +275,17 @@ function Logos() {
     });
     try {
       if (kind !== 'partner') {
-        for (const a of pub.data?.assets.filter((x) => x.kind === kind) ?? []) await api(`/api/admin/assets/${a.id}`, { method: 'DELETE' });
+        for (const a of assets.filter((x) => x.kind === kind)) await api(`/api/admin/assets/${a.id}`, { method: 'DELETE' });
       }
-      await api('/api/admin/assets', { method: 'POST', body: { kind, mime: file.type, data } });
-      pub.reload();
+      await api(`/api/admin/competitions/${competitionId}/assets`, { method: 'POST', body: { kind, mime: file.type, data } });
+      onChange();
     } catch (err) {
       setError((err as Error).message);
     }
   };
   const remove = async (id: number) => {
     await api(`/api/admin/assets/${id}`, { method: 'DELETE' });
-    pub.reload();
+    onChange();
   };
   return (
     <div className="card">
@@ -290,7 +296,7 @@ function Logos() {
           <span>{label}</span>
           <span className="hint">{hint} — PNG, JPEG, SVG ou WebP, 1 Mo maximum.</span>
           <div className="logo-list">
-            {pub.data?.assets
+            {assets
               .filter((a) => a.kind === kind)
               .map((a) => (
                 <div key={a.id} className="logo-item">

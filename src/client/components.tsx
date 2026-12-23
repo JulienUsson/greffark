@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { FACE_LABELS, type Face } from '../shared/categories';
 import type { EntryStatus } from './api';
 
-export function Brand() {
+export function Brand({ to = '/' }: { to?: string }) {
   return (
-    <Link to="/" className="brand">
+    <Link to={to} className="brand">
       <svg viewBox="0 0 32 32" aria-hidden="true">
         <circle cx="16" cy="16" r="15" fill="#f4f4f4" stroke="#222" />
         <circle cx="16" cy="16" r="12" fill="#222" />

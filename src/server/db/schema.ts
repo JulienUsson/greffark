@@ -1,7 +1,17 @@
-import { boolean, date, integer, pgTable, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, integer, jsonb, pgTable, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { CompetitionStats } from '../../shared/stats';
 
 export const settings = pgTable('settings', {
   id: integer('id').primaryKey().default(1),
+  licenseesImportedAt: timestamp('licensees_imported_at', { withTimezone: true }),
+});
+
+export const competitions = pgTable('competitions', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  stats: jsonb('stats').$type<CompetitionStats>(),
   name: text('name').notNull().default('Concours salle 18 m'),
   location: text('location').notNull().default(''),
   dates: text('dates').notNull().default(''),
@@ -21,7 +31,6 @@ export const settings = pgTable('settings', {
   teams: text('teams').notNull().default(''),
   excludedCategories: text('excluded_categories').notNull().default(''),
   closing: text('closing').notNull().default('Amitiés sportives.'),
-  licenseesImportedAt: timestamp('licensees_imported_at', { withTimezone: true }),
 });
 
 export const licensees = pgTable('licensees', {
@@ -36,6 +45,9 @@ export const licensees = pgTable('licensees', {
 
 export const departs = pgTable('departs', {
   id: serial('id').primaryKey(),
+  competitionId: integer('competition_id')
+    .notNull()
+    .references(() => competitions.id, { onDelete: 'cascade' }),
   position: integer('position').notNull(),
   label: text('label').notNull(),
   buttes: integer('buttes').notNull().default(15),
@@ -47,16 +59,24 @@ export const departs = pgTable('departs', {
 
 export const assets = pgTable('assets', {
   id: serial('id').primaryKey(),
+  competitionId: integer('competition_id')
+    .notNull()
+    .references(() => competitions.id, { onDelete: 'cascade' }),
   kind: text('kind').$type<AssetKind>().notNull(),
   position: integer('position').notNull().default(0),
   mime: text('mime').notNull(),
   data: text('data').notNull(),
 });
 
-export const archers = pgTable('archers', {
+export const archers = pgTable(
+  'archers',
+  {
   id: uuid('id').primaryKey().defaultRandom(),
+  competitionId: integer('competition_id')
+    .notNull()
+    .references(() => competitions.id, { onDelete: 'cascade' }),
   token: text('token').notNull().unique(),
-  licence: text('licence').notNull().unique(),
+  licence: text('licence').notNull(),
   lastName: text('last_name').notNull(),
   firstName: text('first_name').notNull(),
   sex: text('sex').notNull(),
@@ -67,7 +87,9 @@ export const archers = pgTable('archers', {
   email: text('email').notNull(),
   phone: text('phone').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (t) => [unique().on(t.competitionId, t.licence)],
+);
 
 export const entries = pgTable(
   'entries',
@@ -91,4 +113,4 @@ export type Archer = typeof archers.$inferSelect;
 export type Depart = typeof departs.$inferSelect;
 export type Licensee = typeof licensees.$inferSelect;
 export type Entry = typeof entries.$inferSelect;
-export type Settings = typeof settings.$inferSelect;
+export type Competition = typeof competitions.$inferSelect;

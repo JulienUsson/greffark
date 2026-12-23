@@ -34,7 +34,7 @@ function countsOf(list: EntryWithArcher[]): FaceCounts {
 
 export async function addEntry(tx: Tx, archer: Archer, departId: number, { force = false } = {}): Promise<Entry> {
   const depart = await lockDepart(tx, departId);
-  if (!depart) throw new HttpError(404, 'Départ inconnu');
+  if (!depart || depart.competitionId !== archer.competitionId) throw new HttpError(404, 'Départ inconnu');
   const [existing] = await tx
     .select()
     .from(entries)
@@ -93,13 +93,13 @@ export type DepartSummary = {
   remaining: FaceCounts;
 };
 
-export async function departSummaries(db: Db): Promise<DepartSummary[]> {
-  const list = await db.select().from(departs).orderBy(asc(departs.position));
+export async function departSummaries(db: Db, competitionId: number): Promise<DepartSummary[]> {
+  const list = await db.select().from(departs).where(eq(departs.competitionId, competitionId)).orderBy(asc(departs.position));
   const all = await db
     .select({ entry: entries, archer: archers })
     .from(entries)
     .innerJoin(archers, eq(entries.archerId, archers.id))
-    .where(inArray(entries.status, ['confirmed', 'waiting']));
+    .where(and(eq(archers.competitionId, competitionId), inArray(entries.status, ['confirmed', 'waiting'])));
   return list.map((d) => {
     const confirmed = all.filter((e) => e.entry.departId === d.id && e.entry.status === 'confirmed');
     const counts = countsOf(confirmed);
@@ -165,8 +165,8 @@ export async function departPlan(db: Db, departId: number): Promise<DepartPlan> 
   return { depart, buttes, monoClub, overflow, rotations: { ab, cd: letters.length - ab } };
 }
 
-export async function ianseoEntries(db: Db): Promise<IanseoEntry[]> {
-  const list = await db.select().from(departs).orderBy(asc(departs.position));
+export async function ianseoEntries(db: Db, competitionId: number): Promise<IanseoEntry[]> {
+  const list = await db.select().from(departs).where(eq(departs.competitionId, competitionId)).orderBy(asc(departs.position));
   const out: IanseoEntry[] = [];
   for (const d of list) {
     const confirmed = await departEntries(db, d.id, 'confirmed');

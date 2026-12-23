@@ -1,14 +1,14 @@
 import { FACE_LABELS, findAgeCategory, priceFor, WEAPONS, type Prices, type Weapon } from '../shared/categories';
 import type { Mail } from './mailer';
 import { archerFace } from './registrations';
-import type { Archer, Depart, Entry, Settings } from './db/schema';
+import type { Archer, Depart, Entry, Competition } from './db/schema';
 
 export function formatPrice(cents: number | null): string {
   if (cents === null) return 'tarif à préciser';
   return `${(cents / 100).toFixed(2).replace('.', ',').replace(',00', '')} €`;
 }
 
-export function pricesOf(settings: Settings): Prices {
+export function pricesOf(settings: Competition): Prices {
   return { youth: settings.priceYouth, adult: settings.priceAdult, beginner: settings.priceBeginner };
 }
 
@@ -22,7 +22,7 @@ function manageLink(publicUrl: string, archer: Archer): string {
   return `${publicUrl.replace(/\/$/, '')}/inscription/${archer.token}`;
 }
 
-export function confirmationMail(settings: Settings, archer: Archer, list: { entry: Entry; depart: Depart }[], publicUrl: string): Mail {
+export function confirmationMail(settings: Competition, archer: Archer, list: { entry: Entry; depart: Depart }[], publicUrl: string): Mail {
   const price = priceFor(archer.ageCategory, pricesOf(settings));
   const lines = list
     .filter(({ entry }) => entry.status !== 'cancelled')
@@ -54,7 +54,7 @@ export function confirmationMail(settings: Settings, archer: Archer, list: { ent
   };
 }
 
-export function promotionMail(settings: Settings, archer: Archer, depart: Depart, publicUrl: string): Mail {
+export function promotionMail(settings: Competition, archer: Archer, depart: Depart, publicUrl: string): Mail {
   const price = priceFor(archer.ageCategory, pricesOf(settings));
   return {
     to: archer.email,
@@ -70,7 +70,7 @@ export function promotionMail(settings: Settings, archer: Archer, depart: Depart
   };
 }
 
-export function linkMail(settings: Settings, archer: Archer, publicUrl: string): Mail {
+export function linkMail(settings: Competition, archer: Archer, publicUrl: string): Mail {
   return {
     to: archer.email,
     subject: `Votre inscription — ${settings.name}`,

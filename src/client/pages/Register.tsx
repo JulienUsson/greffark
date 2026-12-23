@@ -1,13 +1,15 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AGE_CATEGORIES, faceFor, FACE_LABELS, findAgeCategory, isValidCombination, priceFor, trispotAllowed, WEAPONS, type Sex, type Weapon } from '../../shared/categories';
 import { allowedCategories, formatDate } from '../../shared/mandat';
 import { api, ApiError, formatPrice, type LicenceLookup, type MyRegistration, type PublicData } from '../api';
 import { Brand, FaceBadge, useAsync } from '../components';
+import { History } from './History';
 
 export function Register() {
   const navigate = useNavigate();
-  const { data, error } = useAsync(() => api<PublicData>('/api/public'), []);
+  const { slug = '' } = useParams();
+  const { data, error } = useAsync(() => api<PublicData>(`/api/competitions/${slug}`), [slug]);
   const [form, setForm] = useState({
     licence: '',
     lastName: '',
@@ -44,13 +46,14 @@ export function Register() {
   if (error) return <Shell><div className="alert error">Impossible de charger la page : {error.message}</div></Shell>;
   if (!data) return <Shell><p>Chargement…</p></Shell>;
   const { settings, departs } = data;
+  if (data.archivedAt) return <Shell><History data={data} /></Shell>;
 
   const lookupLicence = async () => {
     const key = `${form.licence.trim().toUpperCase()}|${form.lastName.trim().toUpperCase()}`;
     if (!settings.licenceLookup || form.licence.trim().length < 4 || !form.lastName.trim() || key === lookedUp) return;
     setLookedUp(key);
     try {
-      const found = await api<LicenceLookup>('/api/licence-lookup', { method: 'POST', body: { licence: form.licence, lastName: form.lastName } });
+      const found = await api<LicenceLookup>('/api/licence-lookup', { method: 'POST', body: { licence: form.licence, lastName: form.lastName, competition: slug } });
       const label = found.ageCategory ? findAgeCategory(found.ageCategory)?.label : undefined;
       const usable = (weapon: Weapon | '') =>
         found.ageCategory !== null &&
@@ -83,7 +86,7 @@ export function Register() {
     if (departIds.length === 0) return setSubmitError('Choisissez au moins un départ.');
     setSubmitting(true);
     try {
-      const res = await api<{ token: string; archer: MyRegistration }>('/api/registrations', {
+      const res = await api<{ token: string; archer: MyRegistration }>(`/api/competitions/${slug}/registrations`, {
         method: 'POST',
         body: { ...form, trispot: canTrispot && form.trispot, departIds },
       });
@@ -99,7 +102,7 @@ export function Register() {
       <h1>{settings.name}</h1>
       {settings.organizer && <p className="subtitle" style={{ marginBottom: 0 }}>{settings.organizer}</p>}
       <p className="subtitle">
-        {[settings.dates, settings.location].filter(Boolean).join(' · ')} · <Link to="/mandat">Voir le mandat</Link>
+        {[settings.dates, settings.location].filter(Boolean).join(' · ')} · <Link to={`/c/${slug}/mandat`}>Voir le mandat</Link>
       </p>
       {settings.registrationOpen && settings.registrationDeadline && (
         <div className="alert warn">Inscription avant le {formatDate(settings.registrationDeadline, true)}.</div>
@@ -268,17 +271,17 @@ export function Register() {
           </div>
         </form>
       )}
-      <Resend />
+      <Resend slug={slug} />
     </Shell>
   );
 }
 
-function Resend() {
+function Resend({ slug }: { slug: string }) {
   const [licence, setLicence] = useState('');
   const [sent, setSent] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    await api('/api/registrations/resend', { method: 'POST', body: { licence } });
+    await api(`/api/competitions/${slug}/registrations/resend`, { method: 'POST', body: { licence } });
     setSent(true);
   };
   return (

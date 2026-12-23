@@ -5,22 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1795949215432,
+      "when": 1798053362921,
       "tag": "0000_init",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1795953674957,
-      "tag": "0001_mandat",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1798032786150,
-      "tag": "0002_licencies",
       "breakpoints": true
     }
   ]
