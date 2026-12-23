@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'echo "Erreur ligne $LINENO : $BASH_COMMAND" >&2' ERR
 
 REPO="${REPO:-JulienUsson/greffark}"
 RG="${RG:-greffark}"
@@ -12,23 +13,33 @@ SUBSCRIPTION=$(az account show --query id -o tsv)
 TENANT=$(az account show --query tenantId -o tsv)
 echo "Abonnement : $(az account show --query name -o tsv) ($SUBSCRIPTION)"
 
-for provider in Microsoft.App Microsoft.Communication Microsoft.DBforPostgreSQL Microsoft.Storage; do
-  echo "Activation de $provider"
-  az provider register --namespace "$provider" --wait
+PROVIDERS=(Microsoft.App Microsoft.Communication Microsoft.DBforPostgreSQL Microsoft.Storage)
+for provider in "${PROVIDERS[@]}"; do
+  az provider register --namespace "$provider" --output none
+done
+echo "Activation des services Azure (jusqu'à une dizaine de minutes la première fois)"
+for provider in "${PROVIDERS[@]}"; do
+  until [ "$(az provider show --namespace "$provider" --query registrationState -o tsv)" = Registered ]; do
+    echo "  $provider : en cours…"
+    sleep 15
+  done
+  echo "  $provider : prêt"
 done
 
+echo "Groupe de ressources $RG ($LOCATION)"
 az group create --name "$RG" --location "$LOCATION" --output none
 RG_ID=$(az group show --name "$RG" --query id -o tsv)
 
 STORAGE=$(az storage account list --resource-group "$RG" --query "[?tags.purpose=='tfstate'].name | [0]" -o tsv)
 if [ -z "$STORAGE" ]; then
-  STORAGE="greffarktf$(tr -dc a-z0-9 </dev/urandom | head -c 8)"
+  STORAGE="greffarktf$(printf '%04x%04x' "$RANDOM" "$RANDOM")"
   echo "Création du stockage de l'état OpenTofu : $STORAGE"
   az storage account create --name "$STORAGE" --resource-group "$RG" --location "$LOCATION" \
     --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
     --allow-blob-public-access false --allow-shared-key-access false \
     --tags purpose=tfstate --output none
 fi
+echo "Stockage de l'état OpenTofu : $STORAGE"
 az storage account blob-service-properties update --account-name "$STORAGE" --resource-group "$RG" \
   --enable-versioning true --output none
 az storage container-rm create --storage-account "$STORAGE" --resource-group "$RG" --name tfstate --output none
@@ -54,6 +65,7 @@ federate() {
     }"
   fi
 }
+echo "Identité GitHub Actions : $GITHUB_APP ($APP_ID)"
 federate github-main "repo:$REPO:ref:refs/heads/main"
 federate github-pull-request "repo:$REPO:pull_request"
 
@@ -76,6 +88,7 @@ assign() {
   fi
 }
 ONLY_CONTRIBUTOR="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$CONTRIBUTOR})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$CONTRIBUTOR}))"
+echo "Droits de l'identité GitHub Actions"
 assign Contributor "$RG_ID"
 assign "Role Based Access Control Administrator" "$RG_ID" "$ONLY_CONTRIBUTOR"
 assign "Storage Blob Data Contributor" "$STORAGE_ID"
