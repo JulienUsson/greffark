@@ -141,6 +141,10 @@ resource "azurerm_container_app_environment" "main" {
   name                = "greffark-env"
   resource_group_name = local.rg
   location            = local.location
+
+  lifecycle {
+    ignore_changes = [workload_profile]
+  }
 }
 
 resource "azurerm_container_app" "greffark" {
