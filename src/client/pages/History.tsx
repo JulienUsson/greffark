@@ -40,7 +40,7 @@ function Counts({ title, values }: { title: string; values: Record<string, numbe
 export function StatsView({ stats }: { stats: CompetitionStats }) {
   return (
     <>
-      <div className="stats">
+      <div className="stat-tiles">
         <div className="stat">
           <strong>{stats.archers}</strong>
           <span>archers</span>

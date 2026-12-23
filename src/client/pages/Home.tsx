@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { formatDate } from '../../shared/mandat';
 import { api, type PublicList } from '../api';
-import { Brand, useAsync } from '../components';
+import { Brand, DepartFills, useAsync } from '../components';
 
 export function Home() {
   const { data, error } = useAsync(() => api<PublicList>('/api/public'), []);
@@ -13,12 +13,14 @@ export function Home() {
       {data && (
         <>
           <h1>Concours</h1>
+          <p className="subtitle">Choisissez un concours pour vous inscrire, seul ou à plusieurs.</p>
           {data.competitions.length === 0 && <p className="subtitle">Aucun concours à venir pour le moment.</p>}
           <div className="competitions">
             {data.competitions.map((c) => (
               <Link key={c.slug} to={`/c/${c.slug}`} className="card competition">
                 <h2>{c.name}</h2>
                 <p className="subtitle">{[c.dates, c.location].filter(Boolean).join(' · ')}</p>
+                {c.departs.length > 0 && <DepartFills departs={c.departs} />}
                 {c.registrationOpen ? (
                   <span className="pill ok">
                     Inscriptions ouvertes
@@ -27,6 +29,7 @@ export function Home() {
                 ) : (
                   <span className="pill muted">Inscriptions fermées</span>
                 )}
+                {c.registrationOpen && <span className="button cta">S'inscrire ➜</span>}
               </Link>
             ))}
           </div>

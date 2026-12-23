@@ -553,3 +553,14 @@ describe('saisie en série dans l’administration', () => {
     expect((await app.request('/api/admin/licence-lookup', json('POST', { licences: ['950000A'] }))).status).toBe(401);
   });
 });
+
+describe('remplissage public des départs', () => {
+  it('donne le nombre d’inscrits par départ sans aucun nom', async () => {
+    await register({ licence: '960000A', departIds: [departIds[0]] });
+    const list = await (await app.request('/api/public')).json();
+    expect(list.competitions[0].departs[0]).toEqual({ label: 'Départ 1', confirmed: 1, capacity: 60 });
+    expect(JSON.stringify(list)).not.toContain('960000A');
+    const page = await (await app.request(C)).json();
+    expect(page.departs.map((d: { confirmed: number }) => d.confirmed)).toEqual([1, 0, 0]);
+  });
+});

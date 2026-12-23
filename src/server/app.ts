@@ -300,7 +300,14 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   app.get('/api/public', async (c) => {
     const list = await db.select().from(competitions).orderBy(desc(competitions.createdAt));
     return c.json({
-      competitions: list.filter((x) => !x.archivedAt).map(summary),
+      competitions: await Promise.all(
+        list
+          .filter((x) => !x.archivedAt)
+          .map(async (x) => ({
+            ...summary(x),
+            departs: (await departSummaries(db, x.id)).map((d) => ({ label: d.label, confirmed: d.confirmed, capacity: d.buttes * ARCHERS_PER_BUTTE })),
+          })),
+      ),
       history: list
         .filter((x) => x.archivedAt)
         .sort((a, b) => b.archivedAt!.getTime() - a.archivedAt!.getTime())
@@ -334,10 +341,11 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
         closing: s.closing,
         licenceLookup: !s.archivedAt && (await licenseesImportedAt()) !== null,
       },
-      departs: (await departSummaries(db, s.id)).map(({ id, label, remaining, waiting, buttes, day, greffe, warmup, results }) => ({
+      departs: (await departSummaries(db, s.id)).map(({ id, label, remaining, confirmed, waiting, buttes, day, greffe, warmup, results }) => ({
         id,
         label,
         remaining,
+        confirmed,
         waiting,
         capacity: buttes * ARCHERS_PER_BUTTE,
         day,

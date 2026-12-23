@@ -35,7 +35,9 @@ export type LicenseesStatus = { count: number; importedAt: string | null };
 
 export type Schedule = { day: string; greffe: string; warmup: string; results: string };
 
-export type PublicDepart = Schedule & { id: number; label: string; remaining: FaceCounts; waiting: number; capacity: number };
+export type PublicDepart = Schedule & { id: number; label: string; remaining: FaceCounts; confirmed: number; waiting: number; capacity: number };
+
+export type DepartFill = { label: string; confirmed: number; capacity: number };
 
 export type Asset = { id: number; kind: 'header-left' | 'header-right' | 'partner'; position: number };
 
@@ -57,7 +59,7 @@ export type CompetitionSummary = {
   registrationDeadline: string | null;
 };
 
-export type PublicList = { competitions: CompetitionSummary[]; history: (CompetitionSummary & { archivedAt: string; stats: CompetitionStats | null })[] };
+export type PublicList = { competitions: (CompetitionSummary & { departs: DepartFill[] })[]; history: (CompetitionSummary & { archivedAt: string; stats: CompetitionStats | null })[] };
 
 export type AdminCompetition = CompetitionSummary & { id: number; archivedAt: string | null; confirmed: number; waiting: number };
 
