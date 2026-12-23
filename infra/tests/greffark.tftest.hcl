@@ -104,6 +104,10 @@ variables {
 run "before_dns" {
   command = plan
 
+  variables {
+    dns_ready = false
+  }
+
   assert {
     condition     = output.url == "https://greffark.happy-sea-123.francecentral.azurecontainerapps.io"
     error_message = "Avant le DNS, l'adresse publique doit être celle d'Azure."
