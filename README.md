@@ -9,6 +9,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
 - Mandat du concours généré à partir des paramètres (page `/mandat`, imprimable en A4 ou enregistrable en PDF), avec QR code vers le formulaire.
 - Ajout manuel d'archers depuis l'administration (inscription par téléphone ou sur place) : email facultatif, toutes catégories, même inscriptions fermées, avec option pour inscrire sur un départ complet. Une licence déjà inscrite reçoit les départs ajoutés.
+- Base des licenciés FFTA facultative : le formulaire se complète à partir de la licence et du nom, et la liste des inscrits signale les licences à contrôler.
 - Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, purge des données après le concours.
 
 ## Règles de placement
@@ -106,6 +107,26 @@ Sur Azure, tout cela est créé et réglé par OpenTofu (voir « Déploiement su
 
 L'email est lu dans la revendication `email` du jeton, ou à défaut dans `preferred_username` (l'identifiant de connexion du compte).
 Pour un test local, ajouter aussi `http://localhost:5173/api/admin/oidc/callback` comme URI de redirection.
+
+## Base des licenciés FFTA
+
+Facultatif : sans base importée, rien ne change.
+
+1. Dans l'espace dirigeant FFTA, télécharger `parametres_ianseo.ffta`, le même fichier que celui qu'utilise Ianseo (https://dirigeant.ffta.fr/ianseo/download/parametres_ianseo.ffta, connexion requise).
+2. Administration ⇒ Exports ⇒ « Importer la base ». Pour la mettre à jour, importer le nouveau fichier : il remplace l'ancien.
+
+Ensuite :
+
+- **Formulaire** : quand l'archer a saisi sa licence et son nom, le nom, le prénom, le sexe, le club et la catégorie se complètent (tout reste modifiable). La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
+- **Inscrits** : chaque licence porte un badge « Licence vérifiée », « Licence inconnue », « Nom différent » ou « Licence non valide » (licence que la FFTA ne signale pas comme valide pour concourir), et la catégorie FFTA quand elle diffère de celle choisie (sauf débutant et découverte).
+
+Protection des données :
+
+- seuls la licence, le nom, le prénom, le sexe, l'année de naissance, le club et le statut sont gardés ; la date de naissance complète n'est pas stockée ;
+- la recherche publique ne répond que si la licence **et** le nom correspondent, ne renvoie jamais l'année de naissance, et est limitée à 20 recherches par adresse IP toutes les 10 minutes ;
+- « Supprimer la base » l'efface à tout moment, et « Supprimer toutes les inscriptions » l'efface aussi.
+
+Le fichier est confié par la FFTA aux organisateurs pour Ianseo : vérifier que les conditions de l'espace dirigeant permettent cet usage avant de l'importer.
 
 ## Import dans Ianseo
 
@@ -206,7 +227,7 @@ Les tests utilisent des fournisseurs simulés : ils vérifient les deux phases (
 
 ## Après le concours
 
-Administration ⇒ Exports ⇒ « Supprimer toutes les inscriptions » efface les données personnelles des archers. Pensez aussi à supprimer les ressources Azure (voir plus haut).
+Administration ⇒ Exports ⇒ « Supprimer toutes les inscriptions » efface les données personnelles des archers et la base des licenciés FFTA. Pensez aussi à supprimer les ressources Azure (voir plus haut).
 
 ## Licence
 

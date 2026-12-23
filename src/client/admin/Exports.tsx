@@ -1,13 +1,39 @@
-import { useState } from 'react';
-import { api } from '../api';
+import { useState, type ChangeEvent } from 'react';
+import { api, type LicenseesStatus } from '../api';
+import { useAsync } from '../components';
 
 export function Exports({ onChange }: { onChange: () => void }) {
   const [done, setDone] = useState(false);
   const purge = async () => {
-    const answer = prompt('Cette action supprime définitivement tous les archers et leurs inscriptions. Tapez SUPPRIMER pour confirmer.');
+    const answer = prompt('Cette action supprime définitivement tous les archers, leurs inscriptions et la base des licenciés FFTA. Tapez SUPPRIMER pour confirmer.');
     if (answer !== 'SUPPRIMER') return;
     await api('/api/admin/registrations', { method: 'DELETE', body: { confirm: 'SUPPRIMER' } });
     setDone(true);
+    onChange();
+    base.reload();
+  };
+  const base = useAsync(() => api<LicenseesStatus>('/api/admin/licensees'), []);
+  const [importing, setImporting] = useState(false);
+  const [baseError, setBaseError] = useState<string>();
+  const importBase = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImporting(true);
+    setBaseError(undefined);
+    try {
+      base.setData(await api<LicenseesStatus>('/api/admin/licensees', { method: 'POST', body: file }));
+      onChange();
+    } catch (err) {
+      setBaseError((err as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  };
+  const deleteBase = async () => {
+    if (!confirm('Supprimer la base des licenciés FFTA de Greffark ?')) return;
+    await api('/api/admin/licensees', { method: 'DELETE' });
+    base.reload();
     onChange();
   };
   return (
@@ -32,6 +58,36 @@ Les départs sont créés avec leur nombre de cibles, chaque archer arrive sur s
           Télécharger le CSV
         </a>
         <p className="hint">Toutes les inscriptions (y compris la liste d'attente), lisible dans Excel ou LibreOffice.</p>
+      </div>
+      <div className="card">
+        <h2>Base des licenciés FFTA</h2>
+        {base.data?.importedAt ? (
+          <p>
+            {base.data.count.toLocaleString('fr-FR')} licenciés, importés le {new Date(base.data.importedAt).toLocaleString('fr-FR')}. Le formulaire se complète à partir
+            de la licence et du nom, et la liste des inscrits signale les licences inconnues, les noms différents et les catégories qui ne correspondent pas.
+          </p>
+        ) : (
+          <p>
+            Optionnel. Téléchargez <code>parametres_ianseo.ffta</code> depuis l'espace dirigeant FFTA, puis importez-le ici : le formulaire se complétera à partir de la
+            licence et du nom, et la liste des inscrits signalera les licences à contrôler.
+          </p>
+        )}
+        {baseError && <div className="alert error">{baseError}</div>}
+        <div className="actions">
+          <label className={`button${importing ? ' disabled' : ''}`}>
+            {importing ? 'Import en cours…' : base.data?.importedAt ? 'Mettre à jour la base' : 'Importer la base'}
+            <input type="file" accept=".ffta,.json" hidden disabled={importing} onChange={importBase} />
+          </label>
+          {base.data?.importedAt && (
+            <button className="secondary" onClick={deleteBase}>
+              Supprimer la base
+            </button>
+          )}
+        </div>
+        <p className="hint">
+          Seuls la licence, le nom, le prénom, le sexe, l'année de naissance, le club et le statut sont gardés. Aucune donnée n'est affichée sans la licence et le nom
+          exacts, et le nombre de recherches est limité. La base est supprimée avec les inscriptions.
+        </p>
       </div>
       <div className="card">
         <h2>Après le concours</h2>

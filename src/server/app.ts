@@ -1,15 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import { zValidator as baseValidator } from '@hono/zod-validator';
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
-import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed } from '../shared/mandat';
+import { canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
+import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, parisToday } from '../shared/mandat';
 import { adminAuth, type AuthConfig } from './auth';
 import type { Db } from './db';
-import { archers, assets, departs, entries, settings, type Archer, type Settings } from './db/schema';
+import { archers, assets, departs, entries, licensees, settings, type Archer, type Settings } from './db/schema';
 import { confirmationMail, linkMail, promotionMail } from './emails';
+import { parseFftaFile } from './licensees';
 import type { Mail, Mailer } from './mailer';
 import { addEntry, archerFace, cancelEntry, departPlan, departSummaries, HttpError, ianseoEntries, promoteWaiting, type EntryWithArcher } from './registrations';
 
@@ -101,9 +103,25 @@ const adminRegistrationSchema = z
   .refine((r) => isValidCombination(r.weapon as Weapon, r.ageCategory), { message: "Cette catégorie n'existe pas pour cette arme" });
 
 const isOpen = (s: Settings) => s.registrationOpen && !deadlinePassed(s.registrationDeadline);
+const season = (s: Settings) => seasonYear(s.registrationDeadline ?? parisToday());
+const LOOKUP_WINDOW = 10 * 60 * 1000;
+const LOOKUP_LIMIT = 20;
+const MAX_FFTA_FILE = 64 * 1024 * 1024;
 
 export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; config: AppConfig }) {
   const app = new Hono();
+  const lookups = new Map<string, number[]>();
+  const allowLookup = (key: string) => {
+    const now = Date.now();
+    const recent = (lookups.get(key) ?? []).filter((t) => now - t < LOOKUP_WINDOW);
+    if (lookups.size > 10_000) lookups.clear();
+    if (recent.length >= LOOKUP_LIMIT) {
+      lookups.set(key, recent);
+      return false;
+    }
+    lookups.set(key, [...recent, now]);
+    return true;
+  };
 
   const send = async (mails: Mail[]) => {
     for (const mail of mails.filter((m) => m.to)) {
@@ -182,6 +200,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
         teams: s.teams,
         excludedCategories: s.excludedCategories,
         closing: s.closing,
+        licenceLookup: s.licenseesImportedAt !== null,
       },
       departs: (await departSummaries(db)).map(({ id, label, remaining, waiting, buttes, day, greffe, warmup, results }) => ({
         id,
@@ -248,6 +267,26 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     return c.json({ token: archer.token, archer: await publicArcher(archer) }, 201);
   });
 
+  app.post(
+    '/api/licence-lookup',
+    zValidator('json', z.object({ licence: z.string().trim().min(4).max(12), lastName: z.string().trim().min(1).max(80) })),
+    async (c) => {
+      const forwarded = c.req.header('x-forwarded-for')?.split(',').pop()?.trim();
+      if (!allowLookup(forwarded || 'local')) throw new HttpError(429, 'Trop de recherches, réessayez dans quelques minutes ou remplissez le formulaire à la main');
+      const body = c.req.valid('json');
+      const [licensee] = await db.select().from(licensees).where(eq(licensees.licence, normalizeLicence(body.licence)));
+      if (!licensee || !sameName(body.lastName, licensee.lastName)) throw new HttpError(404, 'Licence introuvable ou nom différent');
+      return c.json({
+        lastName: licensee.lastName,
+        firstName: licensee.firstName,
+        sex: licensee.sex,
+        club: licensee.club,
+        ageCategory: licensee.birthYear === null ? null : ageCategoryFor(licensee.birthYear, season(await getSettings())),
+        canParticipate: canParticipate(licensee.status),
+      });
+    },
+  );
+
   app.post('/api/registrations/resend', zValidator('json', z.object({ licence: z.string().trim().min(4).max(12) })), async (c) => {
     const [archer] = await db.select().from(archers).where(eq(archers.licence, normalizeLicence(c.req.valid('json').licence)));
     if (archer) await send([linkMail(await getSettings(), archer, config.publicUrl)]);
@@ -290,8 +329,14 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
       .innerJoin(archers, eq(entries.archerId, archers.id))
       .where(ne(entries.status, 'cancelled'))
       .orderBy(asc(entries.createdAt));
+    const s = await getSettings();
+    const licences = [...new Set(rows.map((r) => r.archer.licence))];
+    const known =
+      s.licenseesImportedAt && licences.length > 0
+        ? new Map((await db.select().from(licensees).where(inArray(licensees.licence, licences))).map((l) => [l.licence, l]))
+        : undefined;
     return c.json({
-      settings: await getSettings(),
+      settings: s,
       departs: await departSummaries(db),
       entries: rows.map(({ entry, archer }) => ({
         id: entry.id,
@@ -310,9 +355,36 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
           face: archerFace(archer),
           email: archer.email,
           phone: archer.phone,
+          licenceCheck: known ? checkLicence(archer, known.get(archer.licence), season(s)) : null,
         },
       })),
     });
+  });
+
+  app.get('/api/admin/licensees', async (c) => {
+    const [row] = await db.select({ n: count() }).from(licensees);
+    return c.json({ count: row?.n ?? 0, importedAt: (await getSettings()).licenseesImportedAt });
+  });
+
+  app.post('/api/admin/licensees', async (c) => {
+    const size = Number(c.req.header('content-length') ?? 0);
+    if (size > MAX_FFTA_FILE) throw new HttpError(413, 'Fichier trop volumineux');
+    const rows = parseFftaFile(Buffer.from(await c.req.arrayBuffer()));
+    const importedAt = new Date();
+    await db.transaction(async (tx) => {
+      await tx.delete(licensees);
+      for (let i = 0; i < rows.length; i += 1000) await tx.insert(licensees).values(rows.slice(i, i + 1000));
+      await tx.update(settings).set({ licenseesImportedAt: importedAt }).where(eq(settings.id, 1));
+    });
+    return c.json({ count: rows.length, importedAt });
+  });
+
+  app.delete('/api/admin/licensees', async (c) => {
+    await db.transaction(async (tx) => {
+      await tx.delete(licensees);
+      await tx.update(settings).set({ licenseesImportedAt: null }).where(eq(settings.id, 1));
+    });
+    return c.json({ ok: true });
   });
 
   app.put('/api/admin/settings', zValidator('json', settingsSchema), async (c) => {
@@ -443,7 +515,11 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   });
 
   app.delete('/api/admin/registrations', zValidator('json', z.object({ confirm: z.literal('SUPPRIMER') })), async (c) => {
-    await db.delete(archers);
+    await db.transaction(async (tx) => {
+      await tx.delete(archers);
+      await tx.delete(licensees);
+      await tx.update(settings).set({ licenseesImportedAt: null }).where(eq(settings.id, 1));
+    });
     return c.json({ ok: true });
   });
 
