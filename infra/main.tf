@@ -286,6 +286,27 @@ resource "azapi_resource_action" "bind_certificate" {
   }
 }
 
+resource "azapi_resource_action" "unbind_certificate" {
+  count       = var.dns_ready && local.running ? 1 : 0
+  type        = "Microsoft.App/containerApps@2024-03-01"
+  resource_id = azurerm_container_app.greffark[0].id
+  method      = "PATCH"
+  when        = "destroy"
+  body = {
+    properties = {
+      configuration = {
+        ingress = {
+          customDomains = [{
+            name        = var.domain
+            bindingType = "Disabled"
+          }]
+        }
+      }
+    }
+  }
+  depends_on = [azurerm_container_app_environment_managed_certificate.main]
+}
+
 moved {
   from = azurerm_postgresql_flexible_server.main
   to   = azurerm_postgresql_flexible_server.main[0]

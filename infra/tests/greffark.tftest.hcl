@@ -148,7 +148,7 @@ run "after_dns" {
     error_message = "SMTP_URL doit être défini une fois le domaine vérifié."
   }
   assert {
-    condition     = length(azapi_resource_action.verify_email_domain) == 4 && length(azapi_resource_action.bind_certificate) == 1
+    condition     = length(azapi_resource_action.verify_email_domain) == 4 && length(azapi_resource_action.bind_certificate) == 1 && length(azapi_resource_action.unbind_certificate) == 1
     error_message = "Vérification du domaine email et liaison du certificat attendues."
   }
 }
