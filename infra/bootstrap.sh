@@ -68,6 +68,9 @@ federate() {
 echo "Identité GitHub Actions : $GITHUB_APP ($APP_ID)"
 federate github-main "repo:$REPO:ref:refs/heads/main"
 federate github-pull-request "repo:$REPO:pull_request"
+IMMUTABLE=$(curl -fsSL "https://api.github.com/repos/$REPO" | jq -r '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"')
+federate github-main-id "repo:$IMMUTABLE:ref:refs/heads/main"
+federate github-pull-request-id "repo:$IMMUTABLE:pull_request"
 
 assign() {
   local role=$1 scope=$2 condition=${3:-}
