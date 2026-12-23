@@ -117,7 +117,7 @@ run "before_dns" {
     error_message = "Rien ne doit dépendre du DNS tant que dns_ready vaut false."
   }
   assert {
-    condition     = !contains([for e in azurerm_container_app.greffark.template[0].container[0].env : e.name], "SMTP_URL")
+    condition     = !contains([for e in azurerm_container_app.greffark[0].template[0].container[0].env : e.name], "SMTP_URL")
     error_message = "SMTP_URL ne doit pas être défini avant la vérification du domaine."
   }
 }
@@ -142,11 +142,33 @@ run "after_dns" {
     error_message = "L'URL SMTP est mal construite."
   }
   assert {
-    condition     = contains([for e in azurerm_container_app.greffark.template[0].container[0].env : e.name], "SMTP_URL")
+    condition     = contains([for e in azurerm_container_app.greffark[0].template[0].container[0].env : e.name], "SMTP_URL")
     error_message = "SMTP_URL doit être défini une fois le domaine vérifié."
   }
   assert {
     condition     = length(azapi_resource_action.verify_email_domain) == 4 && length(azapi_resource_action.bind_certificate) == 1
     error_message = "Vérification du domaine email et liaison du certificat attendues."
+  }
+}
+
+run "paused" {
+  command = apply
+
+  variables {
+    dns_ready = true
+    paused    = true
+  }
+
+  assert {
+    condition     = length(azurerm_postgresql_flexible_server.main) == 0 && length(azurerm_container_app.greffark) == 0
+    error_message = "La pause doit supprimer la base et l'application."
+  }
+  assert {
+    condition     = length(azurerm_container_app_custom_domain.main) == 0 && length(azapi_resource_action.bind_certificate) == 0
+    error_message = "Le domaine et le certificat dépendent de l'application."
+  }
+  assert {
+    condition     = output.url == "https://arclubland.usson.dev" && length(output.dns_records) == 7
+    error_message = "L'environnement, son adresse IP et les emails restent en place pendant la pause."
   }
 }

@@ -13,7 +13,7 @@ output "dns_records" {
   value = concat(
     [
       { type = "A", name = var.domain, value = azurerm_container_app_environment.main.static_ip_address },
-      { type = "TXT", name = "asuid.${var.domain}", value = nonsensitive(azurerm_container_app.greffark.custom_domain_verification_id) },
+      { type = "TXT", name = "asuid.${var.domain}", value = try(nonsensitive(azurerm_container_app.greffark[0].custom_domain_verification_id), "inchangé (application en pause)") },
     ],
     [
       for key in ["domain", "spf", "dkim", "dkim2"] : {
