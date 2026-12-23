@@ -36,9 +36,9 @@ resource "random_password" "session" {
 }
 
 resource "azurerm_postgresql_flexible_server" "main" {
-  name                          = "greffark-db-${random_string.suffix.result}"
+  name                          = "greffark-pg-${random_string.suffix.result}"
   resource_group_name           = local.rg
-  location                      = local.location
+  location                      = coalesce(var.postgres_location, local.location)
   version                       = "16"
   sku_name                      = "B_Standard_B1ms"
   storage_mb                    = 32768
