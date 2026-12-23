@@ -4,12 +4,13 @@ import type { LicenceCheck } from '../../shared/licence';
 import { api, type Overview } from '../api';
 import { StatusPill } from '../components';
 import { AddArcher } from './AddArcher';
+import { BatchEntry } from './BatchEntry';
 
 export function Entries({ data, onChange }: { data: Overview; onChange: () => void }) {
   const [depart, setDepart] = useState<number | 'all'>('all');
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string>();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'one' | 'batch'>();
   const q = query.trim().toLowerCase();
   const rows = data.entries
     .filter((e) => depart === 'all' || e.departId === depart)
@@ -39,11 +40,15 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
         </select>
         <input type="text" placeholder="Rechercher (nom, club, licence)" value={query} onChange={(e) => setQuery(e.target.value)} />
         <span className="hint">{rows.length} inscription(s)</span>
-        <button className={adding ? 'secondary' : ''} onClick={() => setAdding((a) => !a)}>
-          {adding ? 'Fermer' : 'Ajouter un archer'}
+        <button className={adding === 'one' ? 'secondary' : ''} onClick={() => setAdding((a) => (a === 'one' ? undefined : 'one'))}>
+          {adding === 'one' ? 'Fermer' : 'Ajouter un archer'}
+        </button>
+        <button className={adding === 'batch' ? 'secondary' : ''} onClick={() => setAdding((a) => (a === 'batch' ? undefined : 'batch'))}>
+          {adding === 'batch' ? 'Fermer' : 'Saisie en série'}
         </button>
       </div>
-      {adding && <AddArcher competitionId={data.settings.id} departs={data.departs} onDone={onChange} />}
+      {adding === 'one' && <AddArcher competitionId={data.settings.id} departs={data.departs} onDone={onChange} />}
+      {adding === 'batch' && <BatchEntry competitionId={data.settings.id} departs={data.departs} onDone={onChange} />}
       {error && <div className="alert error">{error}</div>}
       <div className="card table-wrap" style={{ padding: 0 }}>
         <table>
