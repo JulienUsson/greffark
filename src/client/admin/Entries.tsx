@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FACE_LABELS, findAgeCategory } from '../../shared/categories';
+import type { LicenceCheck } from '../../shared/licence';
 import { api, type Overview } from '../api';
 import { StatusPill } from '../components';
 import { AddArcher } from './AddArcher';
@@ -70,7 +71,10 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
                     <StatusPill status={e.status} />
                   </td>
                   <td>{name}</td>
-                  <td>{e.archer.licence}</td>
+                  <td>
+                    {e.archer.licence}
+                    <LicenceBadge check={e.archer.licenceCheck} />
+                  </td>
                   <td>{e.archer.club}</td>
                   <td>{e.archer.weapon}</td>
                   <td>
@@ -93,5 +97,23 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
         </table>
       </div>
     </>
+  );
+}
+
+const CHECK_LABELS: Record<LicenceCheck['state'], [string, string]> = {
+  verified: ['ok', 'Licence vérifiée'],
+  name: ['warn', 'Nom différent'],
+  unknown: ['warn', 'Licence inconnue'],
+  status: ['warn', 'Licence non valide'],
+};
+
+function LicenceBadge({ check }: { check: LicenceCheck | null }) {
+  if (!check) return null;
+  const [kind, label] = CHECK_LABELS[check.state];
+  return (
+    <div>
+      <span className={`pill ${kind}`}>{label}</span>
+      {check.category && <span className="pill warn">Catégorie FFTA : {findAgeCategory(check.category)?.label}</span>}
+    </div>
   );
 }

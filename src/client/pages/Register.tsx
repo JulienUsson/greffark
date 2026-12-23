@@ -1,8 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AGE_CATEGORIES, faceFor, FACE_LABELS, priceFor, trispotAllowed, WEAPONS, type Sex, type Weapon } from '../../shared/categories';
+import { AGE_CATEGORIES, faceFor, FACE_LABELS, findAgeCategory, isValidCombination, priceFor, trispotAllowed, WEAPONS, type Sex, type Weapon } from '../../shared/categories';
 import { allowedCategories, formatDate } from '../../shared/mandat';
-import { api, formatPrice, type MyRegistration, type PublicData } from '../api';
+import { api, ApiError, formatPrice, type LicenceLookup, type MyRegistration, type PublicData } from '../api';
 import { Brand, FaceBadge, useAsync } from '../components';
 
 export function Register() {
@@ -25,6 +25,8 @@ export function Register() {
   const [departIds, setDepartIds] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string>();
+  const [lookedUp, setLookedUp] = useState('');
+  const [lookup, setLookup] = useState<{ kind: 'success' | 'warn'; text: string }>();
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const categories = allowedCategories(data?.settings.excludedCategories ?? '').filter((c) => !form.weapon || c.weapons.includes(form.weapon));
@@ -42,6 +44,38 @@ export function Register() {
   if (error) return <Shell><div className="alert error">Impossible de charger la page : {error.message}</div></Shell>;
   if (!data) return <Shell><p>Chargement…</p></Shell>;
   const { settings, departs } = data;
+
+  const lookupLicence = async () => {
+    const key = `${form.licence.trim().toUpperCase()}|${form.lastName.trim().toUpperCase()}`;
+    if (!settings.licenceLookup || form.licence.trim().length < 4 || !form.lastName.trim() || key === lookedUp) return;
+    setLookedUp(key);
+    try {
+      const found = await api<LicenceLookup>('/api/licence-lookup', { method: 'POST', body: { licence: form.licence, lastName: form.lastName } });
+      const label = found.ageCategory ? findAgeCategory(found.ageCategory)?.label : undefined;
+      const usable = (weapon: Weapon | '') =>
+        found.ageCategory !== null &&
+        allowedCategories(settings.excludedCategories).some((c) => c.code === found.ageCategory) &&
+        (!weapon || isValidCombination(weapon, found.ageCategory));
+      setForm((f) => ({
+        ...f,
+        lastName: found.lastName,
+        firstName: found.firstName || f.firstName,
+        sex: found.sex,
+        club: found.club || f.club,
+        ageCategory: usable(f.weapon) ? found.ageCategory! : f.ageCategory,
+      }));
+      setLookup(
+        found.canParticipate
+          ? { kind: 'success', text: `Licence trouvée : nom, prénom, sexe et club complétés${label ? `, catégorie FFTA ${label}` : ''}. Vérifiez avant d'envoyer.` }
+          : { kind: 'warn', text: 'Licence trouvée, mais la FFTA ne la signale pas comme valide pour concourir : vérifiez-la auprès de votre club.' },
+      );
+    } catch (err) {
+      setLookup({
+        kind: 'warn',
+        text: err instanceof ApiError && err.status === 404 ? 'Licence introuvable dans la base FFTA, ou nom différent : remplissez le formulaire à la main.' : (err as Error).message,
+      });
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -80,7 +114,8 @@ export function Register() {
             <div className="grid-2">
               <label className="field">
                 <span>N° de licence</span>
-                <input type="text" required value={form.licence} onChange={(e) => set('licence', e.target.value)} placeholder="ex : 123456A" autoComplete="off" />
+                <input type="text" required value={form.licence} onChange={(e) => set('licence', e.target.value)} onBlur={lookupLicence} placeholder="ex : 123456A" autoComplete="off" />
+                {settings.licenceLookup && <span className="hint">Avec la licence et le nom, le reste se complète depuis la base FFTA.</span>}
               </label>
               <label className="field">
                 <span>Club</span>
@@ -88,13 +123,14 @@ export function Register() {
               </label>
               <label className="field">
                 <span>Nom</span>
-                <input type="text" required value={form.lastName} onChange={(e) => set('lastName', e.target.value)} autoComplete="family-name" />
+                <input type="text" required value={form.lastName} onChange={(e) => set('lastName', e.target.value)} onBlur={lookupLicence} autoComplete="family-name" />
               </label>
               <label className="field">
                 <span>Prénom</span>
                 <input type="text" required value={form.firstName} onChange={(e) => set('firstName', e.target.value)} autoComplete="given-name" />
               </label>
             </div>
+            {lookup && <div className={`alert ${lookup.kind}`}>{lookup.text}</div>}
             <fieldset>
               <legend>Sexe</legend>
               <div className="choices">

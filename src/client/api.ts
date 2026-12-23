@@ -1,5 +1,6 @@
 import type { FaceCounts } from '../shared/buttes';
 import type { Face } from '../shared/categories';
+import type { LicenceCheck } from '../shared/licence';
 
 export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
 
@@ -24,7 +25,19 @@ export type PublicSettings = MandatFields & {
   info: string;
   registrationOpen: boolean;
   prices: { youth: number | null; adult: number | null; beginner: number | null };
+  licenceLookup: boolean;
 };
+
+export type LicenceLookup = {
+  lastName: string;
+  firstName: string;
+  sex: 'F' | 'H';
+  club: string;
+  ageCategory: string | null;
+  canParticipate: boolean;
+};
+
+export type LicenseesStatus = { count: number; importedAt: string | null };
 
 export type Schedule = { day: string; greffe: string; warmup: string; results: string };
 
@@ -48,7 +61,7 @@ export type MyRegistration = {
   entries: { departId: number; label: string; status: EntryStatus }[];
 };
 
-export type Settings = PublicSettings & { priceYouth: number | null; priceAdult: number | null; priceBeginner: number | null };
+export type Settings = Omit<PublicSettings, 'licenceLookup'> & { priceYouth: number | null; priceAdult: number | null; priceBeginner: number | null };
 
 export type AdminDepart = Schedule & {
   id: number;
@@ -78,6 +91,7 @@ export type AdminEntry = {
     face: Face;
     email: string;
     phone: string;
+    licenceCheck: LicenceCheck | null;
   };
 };
 
@@ -105,10 +119,11 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const raw = init.body instanceof Blob;
   const res = await fetch(path, {
     method: init.method ?? 'GET',
-    headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    headers: init.body === undefined ? undefined : { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' },
+    body: init.body === undefined ? undefined : raw ? (init.body as Blob) : JSON.stringify(init.body),
     credentials: 'same-origin',
   });
   if (!res.ok) {

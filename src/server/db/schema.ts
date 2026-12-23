@@ -21,6 +21,17 @@ export const settings = pgTable('settings', {
   teams: text('teams').notNull().default(''),
   excludedCategories: text('excluded_categories').notNull().default(''),
   closing: text('closing').notNull().default('Amitiés sportives.'),
+  licenseesImportedAt: timestamp('licensees_imported_at', { withTimezone: true }),
+});
+
+export const licensees = pgTable('licensees', {
+  licence: text('licence').primaryKey(),
+  lastName: text('last_name').notNull(),
+  firstName: text('first_name').notNull(),
+  sex: text('sex').notNull(),
+  birthYear: integer('birth_year'),
+  club: text('club').notNull(),
+  status: integer('status').notNull().default(0),
 });
 
 export const departs = pgTable('departs', {
@@ -78,5 +89,6 @@ export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
 export type AssetKind = 'header-left' | 'header-right' | 'partner';
 export type Archer = typeof archers.$inferSelect;
 export type Depart = typeof departs.$inferSelect;
+export type Licensee = typeof licensees.$inferSelect;
 export type Entry = typeof entries.$inferSelect;
 export type Settings = typeof settings.$inferSelect;
