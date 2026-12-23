@@ -42,7 +42,16 @@ const json = (method: string, body?: unknown, cookie?: string) => ({
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
-const register = async (overrides: Record<string, unknown> = {}) => app.request(`${C}/registrations`, json('POST', registration(overrides)));
+const publicBody = (overrides: Record<string, unknown> = {}) => {
+  const { email, phone, consent, website, ...archer } = registration(overrides) as Record<string, unknown>;
+  return { archers: [archer], email, phone, consent, website };
+};
+
+const register = async (overrides: Record<string, unknown> = {}) => {
+  const res = await app.request(`${C}/registrations`, json('POST', publicBody(overrides)));
+  if (res.status !== 201) return res;
+  return new Response(JSON.stringify((await res.json()).registrations[0]), { status: 201 });
+};
 
 const adminCookie = async () => {
   const res = await app.request('/api/admin/login', json('POST', { password: 'secret' }));
@@ -263,7 +272,11 @@ describe('base des licenciés FFTA', () => {
   const upload = async (cookie: string) =>
     app.request('/api/admin/licensees', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: cookie }, body: ffta });
   const lookup = (body: unknown, ip = '203.0.113.1') =>
-    app.request('/api/licence-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `198.51.100.9, ${ip}` }, body: JSON.stringify({ competition: SLUG, ...(body as object) }) });
+    app.request('/api/licence-lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `198.51.100.9, ${ip}` },
+      body: JSON.stringify({ competition: SLUG, ...(body as object) }),
+    });
 
   it("réserve l'import à l'administration et annonce la recherche une fois la base importée", async () => {
     expect((await app.request('/api/admin/licensees', { method: 'POST', body: ffta })).status).toBe(401);
@@ -305,7 +318,9 @@ describe('base des licenciés FFTA', () => {
     await upload(cookie);
     await db.update(schema.competitions).set({ registrationDeadline: '2026-11-15' });
     const after = await (await app.request(`${A()}/overview`, json('GET', undefined, cookie))).json();
-    const checks = Object.fromEntries(after.entries.map((e: { archer: { licence: string; licenceCheck: unknown } }) => [e.archer.licence, e.archer.licenceCheck]));
+    const checks = Object.fromEntries(
+      after.entries.map((e: { archer: { licence: string; licenceCheck: unknown } }) => [e.archer.licence, e.archer.licenceCheck]),
+    );
     expect(checks).toEqual({
       '777001A': { state: 'verified', category: 'U18' },
       '777002B': { state: 'status', category: 'S2' },
@@ -361,7 +376,10 @@ describe('plusieurs concours', () => {
     await db.update(schema.competitions).set({ registrationOpen: true });
     const otherDeparts = (await db.select().from(schema.departs).where(eq(schema.departs.competitionId, other.id))).map((d) => d.id);
     expect((await register({ licence: '700000A' })).status).toBe(201);
-    const again = await app.request(`/api/competitions/${other.slug}/registrations`, json('POST', registration({ licence: '700000A', departIds: [otherDeparts[0]] })));
+    const again = await app.request(
+      `/api/competitions/${other.slug}/registrations`,
+      json('POST', publicBody({ licence: '700000A', departIds: [otherDeparts[0]] })),
+    );
     expect(again.status).toBe(201);
     expect((await register({ licence: '700001A', departIds: [otherDeparts[0]] })).status).toBe(404);
     const counts = await (await app.request('/api/admin/competitions', { headers: { Cookie: cookie } })).json();
@@ -435,5 +453,103 @@ describe('plusieurs concours', () => {
     expect((await app.request(A(), json('DELETE', { confirm: 'SUPPRIMER' }, cookie))).status).toBe(200);
     expect(await db.select().from(schema.archers)).toHaveLength(0);
     expect(await db.select().from(schema.departs)).toHaveLength(0);
+  });
+});
+
+describe('inscriptions multiples', () => {
+  const archer = (overrides: Record<string, unknown>) => {
+    const { email: _e, phone: _p, consent: _c, ...rest } = registration(overrides) as Record<string, unknown>;
+    return rest;
+  };
+  const many = (archers: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
+    app.request(`${C}/registrations`, json('POST', { archers, email: 'Famille@Example.org', phone: '0600000000', consent: true, ...extra }));
+
+  it('inscrit plusieurs archers avec un seul contact et un seul email récapitulatif', async () => {
+    const res = await many([
+      archer({ licence: '910000A', firstName: 'Léa', ageCategory: 'U15', sex: 'F', departIds: [departIds[0]] }),
+      archer({ licence: '910001A', firstName: 'Tom', ageCategory: 'S1', departIds: [departIds[0], departIds[1]] }),
+    ]);
+    expect(res.status).toBe(201);
+    const { registrations } = await res.json();
+    expect(registrations).toHaveLength(2);
+    expect(registrations[1].archer.entries).toHaveLength(2);
+    expect(mailer.sent).toHaveLength(1);
+    const mail = mailer.sent[0]!;
+    expect(mail.to).toBe('famille@example.org');
+    expect(mail.subject).toBe('Inscriptions — Concours salle 18 m');
+    expect(mail.text).toContain(`/inscription/${registrations[0].token}`);
+    expect(mail.text).toContain(`/inscription/${registrations[1].token}`);
+    expect(mail.text).toContain('À régler au greffe à votre arrivée : 27 €.');
+    const people = await db.select().from(schema.archers);
+    expect(people.map((p) => [p.email, p.phone])).toEqual([
+      ['famille@example.org', '0600000000'],
+      ['famille@example.org', '0600000000'],
+    ]);
+  });
+
+  it('refuse tout le groupe si une licence est en double ou déjà inscrite', async () => {
+    expect((await many([archer({ licence: '920000A' }), archer({ licence: '920000a' })])).status).toBe(400);
+    await register({ licence: '920001A' });
+    const res = await many([archer({ licence: '920002A' }), archer({ licence: '920001A' })]);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('920001A');
+    expect(await db.select().from(schema.archers)).toHaveLength(1);
+  });
+
+  it('nomme l’archer en erreur dans un groupe', async () => {
+    await db.update(schema.competitions).set({ excludedCategories: 'U11' });
+    const res = await many([archer({ licence: '930000A' }), archer({ licence: '930001A', firstName: 'Zoé', lastName: 'Petit', ageCategory: 'U11' })]);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Zoé Petit : cette catégorie n'est pas ouverte pour ce concours");
+  });
+});
+
+describe('saisie en série dans l’administration', () => {
+  const row = (overrides: Record<string, unknown>) => ({ ...registration(overrides), email: '' });
+
+  it('inscrit chaque ligne séparément et rend compte de chacune', async () => {
+    const cookie = await adminCookie();
+    await register({ licence: '940000A' });
+    const res = await app.request(
+      `${A()}/registrations/batch`,
+      json(
+        'POST',
+        {
+          rows: [
+            row({ licence: '940001A' }),
+            row({ licence: '940000A', departIds: [departIds[1]] }),
+            row({ licence: '940002A', weapon: 'CO', ageCategory: 'U11' }),
+            row({ licence: '940003A', departIds: [999999] }),
+          ],
+        },
+        cookie,
+      ),
+    );
+    expect(res.status).toBe(200);
+    const { results } = await res.json();
+    expect(results.map((r: { status: string }) => r.status)).toEqual(['created', 'updated', 'error', 'error']);
+    expect(results[2].message).toMatch(/catégorie/);
+    expect(results[3].message).not.toContain('departIds');
+    expect(results[3].message).toBe('Départ inconnu');
+    expect((await db.select().from(schema.archers)).map((a) => a.licence).sort()).toEqual(['940000A', '940001A']);
+    expect(mailer.sent).toHaveLength(1);
+    expect((await app.request(`${A()}/registrations/batch`, json('POST', { rows: [row({})] }))).status).toBe(401);
+  });
+
+  it('complète les lignes depuis la base FFTA à partir de la seule licence', async () => {
+    const cookie = await adminCookie();
+    await app.request('/api/admin/licensees', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', Cookie: cookie },
+      body: Buffer.from(
+        JSON.stringify([{ Id: '950000A', FamilyName: 'MARTIN', GivenName: 'Léa', Gender: 'W', BirthDate: '2010-04-12', CountryName: 'Club A', Status: 0 }]),
+      ),
+    });
+    await db.update(schema.competitions).set({ registrationDeadline: '2026-11-15' });
+    const res = await app.request('/api/admin/licence-lookup', json('POST', { licences: ['950 000a', '999999Z'], competition: competitionId }, cookie));
+    expect(await res.json()).toEqual({
+      '950000A': { lastName: 'MARTIN', firstName: 'Léa', sex: 'F', club: 'Club A', ageCategory: 'U18', canParticipate: true },
+    });
+    expect((await app.request('/api/admin/licence-lookup', json('POST', { licences: ['950000A'] }))).status).toBe(401);
   });
 });

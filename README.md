@@ -5,11 +5,13 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Plusieurs concours : chaque concours a sa page (`/c/<adresse>`), ses départs, ses inscrits, son mandat et ses logos. Un nouveau concours peut reprendre les paramètres d'un précédent.
 - Historique : un concours archivé garde ses statistiques (inscrits par départ, arme, catégorie et club) sans aucune donnée personnelle, visibles sur la page d'accueil.
 - Formulaire public : licence, arme, catégorie, blason (40 cm ou trispot quand c'est possible), un ou plusieurs départs.
+- Inscriptions groupées : famille, entraîneur ou club inscrivent plusieurs archers dans le même formulaire, avec une seule adresse email et un récapitulatif unique (lien personnel de chaque archer, montant total).
 - Places restantes affichées **par départ et par blason**, calculées à partir des cibles réellement disponibles.
 - Liste d'attente automatique : quand une place se libère, le premier archer en attente dont le blason rentre est inscrit et prévenu par email.
 - Paiement au greffe : l'appli affiche le montant (tarif jeune U11 à U21, adulte, débutant/découverte) mais n'encaisse rien.
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
 - Mandat du concours généré à partir des paramètres (page `/c/<adresse>/mandat`, imprimable en A4 ou enregistrable en PDF), avec QR code vers le formulaire.
+- Saisie en série dans l'administration : tableau ligne par ligne (la licence suffit quand la base FFTA est importée), collage depuis un tableur ou import d'un CSV, par exemple l'export des réponses du Google Form. Les colonnes sont reconnues par leur en-tête (licence, nom, prénom, sexe, club, arme, catégorie, départs, email, téléphone, trispot) ; les anciennes catégories (cadet, vétéran…) et les codes du type `S1HCL` sont compris. Chaque ligne est enregistrée séparément et les lignes en erreur restent à corriger.
 - Ajout manuel d'archers depuis l'administration (inscription par téléphone ou sur place) : email facultatif, toutes catégories, même inscriptions fermées, avec option pour inscrire sur un départ complet. Une licence déjà inscrite reçoit les départs ajoutés.
 - Base des licenciés FFTA facultative : le formulaire se complète à partir de la licence et du nom, et la liste des inscrits signale les licences à contrôler.
 - Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, archivage après le concours.

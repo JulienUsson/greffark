@@ -12,10 +12,20 @@ import { adminAuth, type AuthConfig } from './auth';
 import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
-import { confirmationMail, linkMail, promotionMail } from './emails';
+import { confirmationMail, groupConfirmationMail, linkMail, promotionMail } from './emails';
 import { parseFftaFile } from './licensees';
 import type { Mail, Mailer } from './mailer';
-import { addEntry, archerFace, cancelEntry, departPlan, departSummaries, HttpError, ianseoEntries, promoteWaiting, type EntryWithArcher } from './registrations';
+import {
+  addEntry,
+  archerFace,
+  cancelEntry,
+  departPlan,
+  departSummaries,
+  HttpError,
+  ianseoEntries,
+  promoteWaiting,
+  type EntryWithArcher,
+} from './registrations';
 
 export type AppConfig = AuthConfig;
 
@@ -30,7 +40,7 @@ const zValidator = <T extends z.ZodType>(target: 'json', schema: T) =>
     }
   });
 
-const registrationSchema = z
+const archerSchema = z
   .object({
     licence: z.string().trim().min(4).max(12),
     lastName: z.string().trim().min(1).max(80),
@@ -40,13 +50,19 @@ const registrationSchema = z
     weapon: z.enum(['CL', 'CO', 'BB']),
     ageCategory: z.enum(AGE_CATEGORIES.map((c) => c.code) as [string, ...string[]]),
     trispot: z.boolean().default(false),
+    departIds: z.array(z.number().int()).min(1, 'choisissez au moins un départ').max(10),
+  })
+  .refine((r) => isValidCombination(r.weapon as Weapon, r.ageCategory), { message: "Cette catégorie n'existe pas pour cette arme" });
+
+const registrationSchema = z
+  .object({
+    archers: z.array(archerSchema).min(1).max(12),
     email: z.email().max(200),
     phone: z.string().trim().max(30).default(''),
-    departIds: z.array(z.number().int()).min(1).max(10),
     consent: z.literal(true),
     website: z.string().max(0).optional(),
   })
-  .refine((r) => isValidCombination(r.weapon as Weapon, r.ageCategory), { message: "Cette catégorie n'existe pas pour cette arme" });
+  .refine((r) => new Set(r.archers.map((a) => normalizeLicence(a.licence))).size === r.archers.length, { message: 'La même licence apparaît deux fois' });
 
 const settingsSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -91,6 +107,18 @@ const assetSchema = z.object({
   data: z.base64().max(1_400_000),
 });
 
+const FIELD_LABELS: Record<string, string> = {
+  licence: 'licence',
+  lastName: 'nom',
+  firstName: 'prénom',
+  sex: 'sexe',
+  club: 'club',
+  weapon: 'arme',
+  ageCategory: 'catégorie',
+  email: 'email',
+  phone: 'téléphone',
+};
+
 const adminRegistrationSchema = z
   .object({
     licence: z.string().trim().min(4).max(12),
@@ -103,7 +131,7 @@ const adminRegistrationSchema = z
     trispot: z.boolean().default(false),
     email: z.union([z.email().max(200), z.literal('')]).default(''),
     phone: z.string().trim().max(30).default(''),
-    departIds: z.array(z.number().int()).min(1).max(10),
+    departIds: z.array(z.number().int()).min(1, 'aucun départ coché').max(10),
     force: z.boolean().default(false),
     sendEmail: z.boolean().default(false),
   })
@@ -170,7 +198,12 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
 
   const uniqueSlug = async (base: string, except?: number) => {
     const taken = new Set(
-      (await db.select({ id: competitions.id, slug: competitions.slug }).from(competitions).where(like(competitions.slug, `${base}%`)))
+      (
+        await db
+          .select({ id: competitions.id, slug: competitions.slug })
+          .from(competitions)
+          .where(like(competitions.slug, `${base}%`))
+      )
         .filter((c) => c.id !== except)
         .map((c) => c.slug),
     );
@@ -236,7 +269,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   const createArcher = async (
     tx: Parameters<Parameters<Db['transaction']>[0]>[0],
     competition: Competition,
-    body: z.infer<typeof adminRegistrationSchema> | z.infer<typeof registrationSchema>,
+    body: z.infer<typeof adminRegistrationSchema> | (z.infer<typeof archerSchema> & { email: string; phone: string }),
   ) => {
     const [created] = await tx
       .insert(archers)
@@ -321,7 +354,10 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   });
 
   app.get('/api/assets/:id', async (c) => {
-    const [asset] = await db.select().from(assets).where(eq(assets.id, Number(c.req.param('id'))));
+    const [asset] = await db
+      .select()
+      .from(assets)
+      .where(eq(assets.id, Number(c.req.param('id'))));
     if (!asset) throw new HttpError(404, 'Image introuvable');
     c.header('Content-Type', asset.mime);
     c.header('Cache-Control', 'public, max-age=3600');
@@ -333,24 +369,39 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     if (body.website) return c.json({ error: 'Requête refusée' }, 400);
     const competition = await competitionBySlug(c.req.param('slug'));
     if (!isOpen(competition)) throw new HttpError(403, 'Les inscriptions sont fermées');
-    if (!allowedCategories(competition.excludedCategories).some((cat) => cat.code === body.ageCategory)) {
-      throw new HttpError(400, "Cette catégorie n'est pas ouverte pour ce concours");
+    const allowed = allowedCategories(competition.excludedCategories);
+    const who = (a: { firstName: string; lastName: string }) => (body.archers.length > 1 ? `${a.firstName} ${a.lastName} : ` : '');
+    for (const a of body.archers) {
+      if (!allowed.some((cat) => cat.code === a.ageCategory)) throw new HttpError(400, `${who(a)}cette catégorie n'est pas ouverte pour ce concours`);
+      faceFor(a.weapon as Weapon, a.ageCategory, a.trispot && trispotAllowed(a.weapon as Weapon, a.ageCategory));
     }
-    const [already] = await db
-      .select()
+    const licences = body.archers.map((a) => normalizeLicence(a.licence));
+    const already = await db
+      .select({ licence: archers.licence })
       .from(archers)
-      .where(and(eq(archers.competitionId, competition.id), eq(archers.licence, normalizeLicence(body.licence))));
-    if (already) {
-      throw new HttpError(409, 'Cette licence est déjà inscrite. Utilisez le lien reçu par email pour modifier votre inscription, ou demandez à le recevoir à nouveau.');
+      .where(and(eq(archers.competitionId, competition.id), inArray(archers.licence, licences)));
+    if (already.length > 0) {
+      throw new HttpError(
+        409,
+        `${already.length > 1 ? 'Ces licences sont déjà inscrites' : 'Cette licence est déjà inscrite'} (${already.map((a) => a.licence).join(', ')}). Utilisez le lien reçu par email pour modifier une inscription, ou demandez à le recevoir à nouveau.`,
+      );
     }
-    faceFor(body.weapon as Weapon, body.ageCategory, body.trispot && trispotAllowed(body.weapon as Weapon, body.ageCategory));
-    const archer = await db.transaction(async (tx) => {
-      const created = await createArcher(tx, competition, body);
-      for (const departId of [...new Set(body.departIds)]) await addEntry(tx, created, departId);
-      return created;
+    const created = await db.transaction(async (tx) => {
+      const list: Archer[] = [];
+      for (const a of body.archers) {
+        const archer = await createArcher(tx, competition, { ...a, email: body.email, phone: body.phone });
+        for (const departId of [...new Set(a.departIds)]) await addEntry(tx, archer, departId);
+        list.push(archer);
+      }
+      return list;
     });
-    await send([confirmationMail(competition, archer, await archerEntries(archer.id), config.publicUrl)]);
-    return c.json({ token: archer.token, archer: await publicArcher(archer) }, 201);
+    const items = await Promise.all(created.map(async (archer) => ({ archer, list: await archerEntries(archer.id) })));
+    await send([
+      items.length === 1
+        ? confirmationMail(competition, items[0]!.archer, items[0]!.list, config.publicUrl)
+        : groupConfirmationMail(competition, items, config.publicUrl),
+    ]);
+    return c.json({ registrations: await Promise.all(created.map(async (archer) => ({ token: archer.token, archer: await publicArcher(archer) }))) }, 201);
   });
 
   app.post('/api/competitions/:slug/registrations/resend', zValidator('json', z.object({ licence: z.string().trim().min(4).max(12) })), async (c) => {
@@ -371,9 +422,13 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     ),
     async (c) => {
       const forwarded = c.req.header('x-forwarded-for')?.split(',').pop()?.trim();
-      if (!allowLookup(forwarded || 'local')) throw new HttpError(429, 'Trop de recherches, réessayez dans quelques minutes ou remplissez le formulaire à la main');
+      if (!allowLookup(forwarded || 'local'))
+        throw new HttpError(429, 'Trop de recherches, réessayez dans quelques minutes ou remplissez le formulaire à la main');
       const body = c.req.valid('json');
-      const [licensee] = await db.select().from(licensees).where(eq(licensees.licence, normalizeLicence(body.licence)));
+      const [licensee] = await db
+        .select()
+        .from(licensees)
+        .where(eq(licensees.licence, normalizeLicence(body.licence)));
       if (!licensee || !sameName(body.lastName, licensee.lastName)) throw new HttpError(404, 'Licence introuvable ou nom différent');
       const competition = body.competition ? (await db.select().from(competitions).where(eq(competitions.slug, body.competition)))[0] : undefined;
       return c.json({
@@ -523,7 +578,18 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     const competition = await editable(Number(c.req.param('id')));
     const list = await db.select().from(departs).where(eq(departs.competitionId, competition.id)).orderBy(asc(departs.position));
     const people = await db.select().from(archers).where(eq(archers.competitionId, competition.id));
-    const all = people.length > 0 ? await db.select().from(entries).where(inArray(entries.archerId, people.map((a) => a.id))) : [];
+    const all =
+      people.length > 0
+        ? await db
+            .select()
+            .from(entries)
+            .where(
+              inArray(
+                entries.archerId,
+                people.map((a) => a.id),
+              ),
+            )
+        : [];
     const stats = computeStats({
       departs: list.map((d) => ({ id: d.id, label: d.label, capacity: d.buttes * ARCHERS_PER_BUTTE })),
       archers: people,
@@ -567,9 +633,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     return c.json({ ok: true });
   });
 
-  app.post('/api/admin/competitions/:id/registrations', zValidator('json', adminRegistrationSchema), async (c) => {
-    const competition = await editable(Number(c.req.param('id')));
-    const body = c.req.valid('json');
+  const adminRegister = async (competition: Competition, body: z.infer<typeof adminRegistrationSchema>) => {
     const [existing] = await db
       .select()
       .from(archers)
@@ -580,8 +644,73 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
       return target;
     });
     if (body.sendEmail) await send([confirmationMail(competition, archer, await archerEntries(archer.id), config.publicUrl)]);
-    return c.json({ existing: Boolean(existing), archer: await publicArcher(archer) }, existing ? 200 : 201);
+    return { existing: Boolean(existing), archer: await publicArcher(archer) };
+  };
+
+  app.post('/api/admin/competitions/:id/registrations', zValidator('json', adminRegistrationSchema), async (c) => {
+    const result = await adminRegister(await editable(Number(c.req.param('id'))), c.req.valid('json'));
+    return c.json(result, result.existing ? 200 : 201);
   });
+
+  app.post(
+    '/api/admin/competitions/:id/registrations/batch',
+    zValidator('json', z.object({ rows: z.array(z.record(z.string(), z.unknown())).min(1).max(500) })),
+    async (c) => {
+      const competition = await editable(Number(c.req.param('id')));
+      const results = [];
+      for (const row of c.req.valid('json').rows) {
+        const parsed = adminRegistrationSchema.safeParse(row);
+        if (!parsed.success) {
+          results.push({
+            status: 'error' as const,
+            message: parsed.error.issues
+              .map((issue) => {
+                const field = FIELD_LABELS[String(issue.path[0])];
+                return field ? `${field} : ${issue.message}` : issue.message;
+              })
+              .join(' · '),
+          });
+          continue;
+        }
+        try {
+          const { existing, archer } = await adminRegister(competition, parsed.data);
+          results.push({ status: existing ? ('updated' as const) : ('created' as const), entries: archer.entries });
+        } catch (err) {
+          if (!(err instanceof HttpError)) throw err;
+          results.push({ status: 'error' as const, message: err.message });
+        }
+      }
+      return c.json({ results });
+    },
+  );
+
+  app.post(
+    '/api/admin/licence-lookup',
+    zValidator('json', z.object({ licences: z.array(z.string().trim().min(1).max(12)).min(1).max(500), competition: z.number().int().optional() })),
+    async (c) => {
+      const body = c.req.valid('json');
+      const competition = body.competition === undefined ? undefined : await competitionById(body.competition);
+      const found = await db
+        .select()
+        .from(licensees)
+        .where(inArray(licensees.licence, [...new Set(body.licences.map(normalizeLicence))]));
+      return c.json(
+        Object.fromEntries(
+          found.map((l) => [
+            l.licence,
+            {
+              lastName: l.lastName,
+              firstName: l.firstName,
+              sex: l.sex,
+              club: l.club,
+              ageCategory: l.birthYear === null ? null : ageCategoryFor(l.birthYear, season(competition)),
+              canParticipate: canParticipate(l.status),
+            },
+          ]),
+        ),
+      );
+    },
+  );
 
   app.post('/api/admin/competitions/:id/assets', zValidator('json', assetSchema), async (c) => {
     const competition = await editable(Number(c.req.param('id')));
@@ -628,7 +757,10 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   });
 
   app.delete('/api/admin/entries/:id', async (c) => {
-    const [entry] = await db.select().from(entries).where(eq(entries.id, c.req.param('id')));
+    const [entry] = await db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, c.req.param('id')));
     if (!entry) throw new HttpError(404, 'Inscription introuvable');
     const promoted = await db.transaction((tx) => cancelEntry(tx, entry));
     await send(await promotionMails(promoted));

@@ -1,35 +1,22 @@
-import { findAgeCategory, WEAPONS } from "../../shared/categories";
-import type { CompetitionStats } from "../../shared/stats";
-import type { PublicData } from "../api";
+import { findAgeCategory, WEAPONS } from '../../shared/categories';
+import type { CompetitionStats } from '../../shared/stats';
+import type { PublicData } from '../api';
 
 export function History({ data }: { data: PublicData }) {
   const { settings } = data;
   return (
     <>
       <h1>{settings.name}</h1>
-      <p className="subtitle">
-        {[settings.dates, settings.location].filter(Boolean).join(" · ")}
-      </p>
-      <div className="alert warn">
-        Ce concours est terminé. Les inscriptions sont fermées.
-      </div>
+      <p className="subtitle">{[settings.dates, settings.location].filter(Boolean).join(' · ')}</p>
+      <div className="alert warn">Ce concours est terminé. Les inscriptions sont fermées.</div>
       {data.stats && <StatsView stats={data.stats} />}
     </>
   );
 }
 
-const label = (code: string) =>
-  WEAPONS.find((w) => w.code === code)?.label ??
-  findAgeCategory(code)?.label ??
-  code;
+const label = (code: string) => WEAPONS.find((w) => w.code === code)?.label ?? findAgeCategory(code)?.label ?? code;
 
-function Counts({
-  title,
-  values,
-}: {
-  title: string;
-  values: Record<string, number>;
-}) {
+function Counts({ title, values }: { title: string; values: Record<string, number> }) {
   const rows = Object.entries(values).sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...rows.map(([, n]) => n));
   return (
@@ -74,11 +61,7 @@ export function StatsView({ stats }: { stats: CompetitionStats }) {
             <div key={d.label} className="bar-row">
               <span>{d.label}</span>
               <span className="bar">
-                <span
-                  style={{
-                    width: `${Math.min(100, (d.confirmed / Math.max(1, d.capacity)) * 100)}%`,
-                  }}
-                />
+                <span style={{ width: `${Math.min(100, (d.confirmed / Math.max(1, d.capacity)) * 100)}%` }} />
               </span>
               <strong>
                 {d.confirmed}/{d.capacity}
