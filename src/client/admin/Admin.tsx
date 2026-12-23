@@ -36,15 +36,12 @@ export function Admin() {
   };
   return (
     <main className="page wide">
-      <div className="summary no-print">
-        <Brand to="/admin" />
-        <div className="actions">
-          {session.data?.user && session.data.mode === 'oidc' && <span className="hint">{session.data.user}</span>}
-          <button className="secondary small" onClick={logout}>
-            Se déconnecter
-          </button>
-        </div>
-      </div>
+      <Brand to="/admin">
+        {session.data?.user && session.data.mode === 'oidc' && <span className="brand-user">{session.data.user}</span>}
+        <button className="ghost small" onClick={logout}>
+          Se déconnecter
+        </button>
+      </Brand>
       {list.error && <div className="alert error">{list.error.message}</div>}
       {!list.data && !list.error && <p>Chargement…</p>}
       {list.data && (id ? <CompetitionAdmin id={Number(id)} onChange={list.reload} /> : <Competitions list={list.data} />)}

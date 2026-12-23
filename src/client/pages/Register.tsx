@@ -14,7 +14,7 @@ import {
 } from '../../shared/categories';
 import { allowedCategories, formatDate } from '../../shared/mandat';
 import { api, ApiError, formatPrice, type LicenceLookup, type MyRegistration, type PublicData } from '../api';
-import { Brand, FaceBadge, useAsync } from '../components';
+import { Brand, DepartFills, FaceBadge, useAsync } from '../components';
 import { History } from './History';
 
 type ArcherForm = {
@@ -202,6 +202,7 @@ export function Register() {
       {settings.registrationOpen && settings.registrationDeadline && (
         <div className="alert warn">Inscription avant le {formatDate(settings.registrationDeadline, true)}.</div>
       )}
+      <DepartFills departs={data.departs} />
       {settings.info && <div className="card info">{settings.info}</div>}
       {!settings.registrationOpen ? (
         <div className="alert warn">Les inscriptions sont fermées.</div>

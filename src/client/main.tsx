@@ -7,6 +7,12 @@ import { Mandat } from './pages/Mandat';
 import { Home } from './pages/Home';
 import { LegacyMandat } from './pages/LegacyMandat';
 import { Register } from './pages/Register';
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-500.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/barlow/latin-700.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-700.css';
 import './styles.css';
 
 createRoot(document.getElementById('root')!).render(

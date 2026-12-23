@@ -1,6 +1,8 @@
 import { FACES } from '../../shared/buttes';
 import { FACE_LABELS } from '../../shared/categories';
+import { ARCHERS_PER_BUTTE } from '../../shared/mandat';
 import type { Overview } from '../api';
+import { Gauge } from '../components';
 
 export function Dashboard({ data }: { data: Overview }) {
   const archers = new Set(data.entries.map((e) => e.archer.id)).size;
@@ -22,6 +24,12 @@ export function Dashboard({ data }: { data: Overview }) {
                 </>
               )}
             </div>
+            <div className="fill-line" style={{ margin: '6px 0 2px' }}>
+              <Gauge value={d.confirmed} max={d.buttes * ARCHERS_PER_BUTTE} label={d.label} />
+              <span className="count">
+                {d.confirmed}/{d.buttes * ARCHERS_PER_BUTTE}
+              </span>
+            </div>
             <div className="hint">
               {d.buttesUsed} / {d.buttes} cibles utilisées
             </div>
@@ -35,9 +43,7 @@ export function Dashboard({ data }: { data: Overview }) {
           </div>
         ))}
       </div>
-      <p className="hint">
-        Les places restantes ne s'additionnent pas : une place en 40 cm et une place en trispot peuvent être la même moitié de cible.
-      </p>
+      <p className="hint">Les places restantes ne s'additionnent pas : une place en 40 cm et une place en trispot peuvent être la même moitié de cible.</p>
     </>
   );
 }

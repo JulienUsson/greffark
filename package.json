@@ -16,6 +16,8 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
     "drizzle-orm": "^0.45.4",
