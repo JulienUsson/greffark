@@ -105,8 +105,9 @@ run "before_dns" {
   command = plan
 
   variables {
-    dns_ready = false
-    paused    = false
+    dns_ready  = false
+    paused     = false
+    import_app = false
   }
 
   assert {
@@ -127,8 +128,9 @@ run "after_dns" {
   command = apply
 
   variables {
-    dns_ready = true
-    paused    = false
+    dns_ready  = true
+    paused     = false
+    import_app = false
   }
 
   assert {
@@ -157,8 +159,9 @@ run "paused" {
   command = apply
 
   variables {
-    dns_ready = true
-    paused    = true
+    dns_ready  = true
+    paused     = true
+    import_app = false
   }
 
   assert {

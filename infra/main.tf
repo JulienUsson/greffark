@@ -327,3 +327,9 @@ moved {
   from = azurerm_container_app.greffark
   to   = azurerm_container_app.greffark[0]
 }
+
+import {
+  for_each = local.running && var.import_app ? toset(["greffark"]) : toset([])
+  to       = azurerm_container_app.greffark[0]
+  id       = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${local.rg}/providers/Microsoft.App/containerApps/${local.app_name}"
+}

@@ -50,3 +50,9 @@ variable "sender_display_name" {
   default     = "Inscriptions"
   description = "Nom affiché comme expéditeur des emails."
 }
+
+variable "import_app" {
+  description = "Reprend dans l'état une application Container Apps restée côté Azure après une création échouée."
+  type        = bool
+  default     = false
+}
