@@ -39,6 +39,18 @@ mock_provider "azurerm" {
       id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Communication/emailServices/greffark-email-abc123"
     }
   }
+  mock_resource "azurerm_storage_account" {
+    defaults = {
+      id                        = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Storage/storageAccounts/greffarkbkabc123"
+      primary_blob_endpoint     = "https://greffarkbkabc123.blob.core.windows.net/"
+      primary_connection_string = "DefaultEndpointsProtocol=https;AccountName=greffarkbkabc123;AccountKey=a2V5;EndpointSuffix=core.windows.net"
+    }
+  }
+  mock_data "azurerm_storage_account_blob_container_sas" {
+    defaults = {
+      sas = "?sv=2023-11-03&sig=abc"
+    }
+  }
   mock_resource "azurerm_container_app_environment_managed_certificate" {
     defaults = {
       id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.App/managedEnvironments/greffark-env/managedCertificates/greffark-domain"
@@ -83,6 +95,19 @@ mock_provider "azuread" {
 }
 
 mock_provider "azapi" {}
+
+mock_provider "time" {
+  mock_resource "time_rotating" {
+    defaults = {
+      rfc3339 = "2026-12-27T00:00:00Z"
+    }
+  }
+  mock_resource "time_static" {
+    defaults = {
+      rfc3339 = "2026-12-27T00:00:00Z"
+    }
+  }
+}
 
 mock_provider "random" {
   mock_resource "random_string" {
@@ -144,6 +169,10 @@ run "after_dns" {
     error_message = "L'URL SMTP est mal construite."
   }
   assert {
+    condition     = contains([for e in azurerm_container_app.greffark[0].template[0].container[0].env : e.name], "BACKUP_URL") && local.backup_url == "https://greffarkbkabc123.blob.core.windows.net/sauvegardes?sv=2023-11-03&sig=abc"
+    error_message = "L'application doit recevoir l'adresse du stockage des sauvegardes."
+  }
+  assert {
     condition     = contains([for e in azurerm_container_app.greffark[0].template[0].container[0].env : e.name], "SMTP_URL")
     error_message = "SMTP_URL doit être défini une fois le domaine vérifié."
   }
@@ -164,6 +193,10 @@ run "paused" {
   assert {
     condition     = length(azurerm_postgresql_flexible_server.main) == 0 && length(azurerm_container_app.greffark) == 0
     error_message = "La pause doit supprimer la base et l'application."
+  }
+  assert {
+    condition     = azurerm_storage_container.backups.name == "sauvegardes" && azurerm_storage_account.backups.blob_properties[0].delete_retention_policy[0].days == 30
+    error_message = "Le stockage des sauvegardes doit rester en place pendant la pause."
   }
   assert {
     condition     = length(azurerm_container_app_custom_domain.main) == 0 && length(azapi_resource_action.bind_certificate) == 0

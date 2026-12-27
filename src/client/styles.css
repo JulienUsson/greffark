@@ -1888,3 +1888,57 @@ table.entrants td.rank {
     text-align: left;
   }
 }
+
+table.backup-list {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+table.backup-list td {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  vertical-align: middle;
+}
+
+table.backup-list small {
+  display: block;
+  color: var(--muted);
+}
+
+table.backup-list td:first-child {
+  width: 100%;
+}
+
+table.backup-list td.actions > div {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 560px) {
+  table.backup-list tr {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding: 8px 0;
+  }
+  table.backup-list td {
+    border: 0;
+    padding: 0;
+    width: auto;
+  }
+  table.backup-list td.actions > div {
+    justify-content: flex-start;
+  }
+}

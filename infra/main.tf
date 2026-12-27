@@ -15,6 +15,7 @@ locals {
   running      = !var.paused
   database_url = "postgres://greffark:${random_password.postgres.result}@${try(azurerm_postgresql_flexible_server.main[0].fqdn, "")}:5432/greffark?sslmode=require"
   smtp_user    = "${azurerm_communication_service.main.name}.${azuread_application_registration.greffark.client_id}.${data.azurerm_client_config.current.tenant_id}"
+  backup_url   = "${azurerm_storage_account.backups.primary_blob_endpoint}${azurerm_storage_container.backups.name}${data.azurerm_storage_account_blob_container_sas.backups.sas}"
   smtp_url     = "smtp://${local.smtp_user}:${urlencode(azuread_application_password.greffark.value)}@smtp.azurecomm.net:587?authMethod=LOGIN"
 }
 
@@ -141,6 +142,52 @@ resource "azurerm_communication_service_email_domain_association" "main" {
   depends_on               = [azapi_resource_action.verify_email_domain]
 }
 
+resource "azurerm_storage_account" "backups" {
+  name                            = "greffarkbk${random_string.suffix.result}"
+  resource_group_name             = local.rg
+  location                        = local.location
+  account_tier                    = "Standard"
+  account_replication_type        = "LRS"
+  min_tls_version                 = "TLS1_2"
+  allow_nested_items_to_be_public = false
+
+  blob_properties {
+    delete_retention_policy {
+      days = 30
+    }
+    container_delete_retention_policy {
+      days = 30
+    }
+  }
+}
+
+resource "azurerm_storage_container" "backups" {
+  name                  = "sauvegardes"
+  storage_account_id    = azurerm_storage_account.backups.id
+  container_access_type = "private"
+}
+
+resource "time_rotating" "backup_sas" {
+  rotation_days = 365
+}
+
+data "azurerm_storage_account_blob_container_sas" "backups" {
+  connection_string = azurerm_storage_account.backups.primary_connection_string
+  container_name    = azurerm_storage_container.backups.name
+  https_only        = true
+  start             = time_rotating.backup_sas.rfc3339
+  expiry            = timeadd(time_rotating.backup_sas.rfc3339, "17520h")
+
+  permissions {
+    read   = true
+    add    = true
+    create = true
+    write  = true
+    delete = true
+    list   = true
+  }
+}
+
 resource "azurerm_container_app_environment" "main" {
   name                = "greffark-env"
   resource_group_name = local.rg
@@ -181,6 +228,10 @@ resource "azurerm_container_app" "greffark" {
   secret {
     name  = "admin-emails"
     value = var.admin_emails
+  }
+  secret {
+    name  = "backup-url"
+    value = local.backup_url
   }
 
   template {
@@ -227,6 +278,10 @@ resource "azurerm_container_app" "greffark" {
           name        = "SMTP_URL"
           secret_name = env.value
         }
+      }
+      env {
+        name        = "BACKUP_URL"
+        secret_name = "backup-url"
       }
       env {
         name  = "MAIL_FROM"

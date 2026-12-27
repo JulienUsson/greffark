@@ -24,7 +24,7 @@ variable "dns_ready" {
 variable "paused" {
   type        = bool
   default     = false
-  description = "Met Greffark en pause : supprime la base PostgreSQL (et toutes ses données) et l'application, pour ne plus rien payer. Repasser à false recrée tout, vide."
+  description = "Met Greffark en pause : supprime la base PostgreSQL et l'application, pour ne plus rien payer. Les sauvegardes restent dans le stockage ; repasser à false recrée tout, vide, puis restaurer la dernière sauvegarde depuis l'administration."
 }
 
 variable "admin_emails" {

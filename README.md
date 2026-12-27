@@ -98,6 +98,7 @@ Les migrations sont appliquées automatiquement au démarrage du serveur.
 | `PUBLIC_URL` | Adresse publique du site, utilisée dans les liens des emails |
 | `SMTP_URL` | Serveur d'envoi, ex. `smtps://utilisateur:motdepasse@smtp.example.org:465` |
 | `MAIL_FROM` | Expéditeur des emails, ex. `Concours <inscriptions@monclub.fr>` |
+| `BACKUP_URL` | Conteneur Azure Blob des sauvegardes, avec sa signature d'accès (SAS) : `https://<compte>.blob.core.windows.net/sauvegardes?sv=…`. Sans elle, pas de sauvegarde automatique, mais l'export et l'import d'un fichier restent possibles |
 | `PORT` | Port d'écoute (3000 par défaut) |
 
 ## Connexion à l'administration avec Microsoft Entra ID
@@ -168,7 +169,8 @@ Toute l'infrastructure est décrite en OpenTofu dans [`infra/`](infra), dans la 
 - **Azure Container Apps** qui fait tourner l'image publiée par la CI ;
 - domaine du site avec certificat HTTPS géré par Azure ;
 - **Azure Communication Services Email**, utilisé en SMTP, avec le domaine comme domaine d'envoi ;
-- application **Entra ID** « Greffark » pour la connexion à l'administration et l'identifiant SMTP.
+- application **Entra ID** « Greffark » pour la connexion à l'administration et l'identifiant SMTP ;
+- compte de **stockage Azure Blob** pour les sauvegardes, conservé pendant une pause.
 
 Personne n'applique rien à la main : GitHub Actions se connecte à Azure par fédération OIDC (aucun secret Azure stocké dans GitHub).
 
@@ -234,13 +236,28 @@ Les tests utilisent des fournisseurs simulés : ils vérifient les deux phases (
 
 ### Mettre en pause entre deux saisons
 
-Mettre `paused = true` dans `infra/terraform.tfvars` et fusionner : le déploiement supprime la base PostgreSQL et l'application, qui représentent l'essentiel du coût. Restent l'environnement (son adresse IP, donc le DNS ne change pas), le service d'emails, l'application Entra ID et le stockage de l'état OpenTofu, qui ne coûtent rien ou quelques centimes par mois.
+Mettre `paused = true` dans `infra/terraform.tfvars` et fusionner : le déploiement supprime la base PostgreSQL et l'application, qui représentent l'essentiel du coût. Restent l'environnement (son adresse IP, donc le DNS ne change pas), le service d'emails, l'application Entra ID, le stockage des sauvegardes et celui de l'état OpenTofu, qui ne coûtent rien ou quelques centimes par mois.
 
-**La base est supprimée avec toutes ses données** (concours, inscriptions, base FFTA) : exporter ce qu'il faut garder avant. Pour reprendre, remettre `paused = false` : tout est recréé, base vide, et le certificat HTTPS est réémis en quelques minutes.
+**La base est supprimée**, mais les sauvegardes restent dans le stockage, qui n'est pas touché par la pause. Avant de mettre en pause, cliquer sur « Sauvegarder maintenant » dans l'administration pour avoir l'état exact. Pour reprendre, remettre `paused = false` : tout est recréé, base vide, et le certificat HTTPS est réémis en quelques minutes ; restaurer ensuite la dernière sauvegarde depuis l'administration.
 
 ### Tout supprimer
 
 `az group delete -n greffark`, puis supprimer dans Entra ID les applications « Greffark » et « greffark-github ».
+
+## Sauvegardes
+
+Greffark sauvegarde toute sa base chaque nuit vers 3 h (heure de Paris) dans le conteneur `sauvegardes` d'un compte de stockage Azure Blob, l'équivalent Azure de S3 : concours, inscriptions, logos et base FFTA, dans un fichier JSON compressé (1 Mo environ avec la base FFTA complète). Si le serveur était arrêté à 3 h, la sauvegarde est faite au redémarrage. Sont gardées les sauvegardes des 30 derniers jours, puis la première de chaque mois, sans limite ; une sauvegarde supprimée reste récupérable 30 jours dans le stockage (suppression réversible).
+
+Dans l'administration, la carte « Sauvegardes » permet de :
+
+- voir les sauvegardes et les télécharger ;
+- sauvegarder tout de suite (avant une opération risquée, par exemple) ;
+- **restaurer** une sauvegarde : toutes les données actuelles sont remplacées, en une seule transaction. Il faut taper `RESTAURER` pour confirmer, et Greffark fait d'abord une sauvegarde « avant restauration » pour pouvoir revenir en arrière ;
+- télécharger une sauvegarde de l'état actuel, ou restaurer un fichier téléchargé auparavant (ça marche aussi sans stockage configuré, en local par exemple).
+
+Une sauvegarde plus ancienne que le code se restaure : les colonnes ajoutées depuis prennent leur valeur par défaut, celles supprimées sont ignorées.
+
+L'application accède au stockage par une signature d'accès (SAS) limitée à ce conteneur, créée par OpenTofu et renouvelée chaque année (elle est valable deux ans). La base PostgreSQL garde en plus ses propres sauvegardes Azure de 7 jours, mais elles disparaissent avec le serveur lors d'une pause.
 
 ## Après le concours
 

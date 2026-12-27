@@ -7,6 +7,7 @@ import { Brand, useAsync } from '../components';
 import { Dashboard } from './Dashboard';
 import { Entries } from './Entries';
 import { Exports } from './Exports';
+import { Backups } from './Backups';
 import { Licensees } from './Licensees';
 import { PlanView } from './PlanView';
 import { SettingsForm } from './SettingsForm';
@@ -117,6 +118,7 @@ function Competitions({ list }: { list: AdminCompetition[] }) {
         <button type="submit">Créer le concours</button>
       </form>
       <Licensees />
+      <Backups />
       {past.length > 0 && (
         <>
           <h2>Historique</h2>
