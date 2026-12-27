@@ -130,7 +130,7 @@ La base est commune à tous les concours, sur la page d'accueil de l'administrat
 
 Ensuite :
 
-- **Formulaire** : quand l'archer a saisi sa licence et son nom, le nom, le prénom, le sexe, le club et la catégorie se complètent (tout reste modifiable). La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
+- **Formulaire** : la licence et le nom se saisissent en premier ; dès qu'ils correspondent, le prénom, le sexe, le club et la catégorie se complètent. Les champs remplis depuis la base sont verrouillés, un bouton « Corriger » les déverrouille, et la catégorie reste modifiable (surclassement). Dans l'administration, « Ajouter un archer » se complète de la même façon avec la licence seule. La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
 - **Inscrits** : chaque licence porte un badge « Licence vérifiée », « Licence inconnue », « Nom différent » ou « Licence non valide » (licence que la FFTA ne signale pas comme valide pour concourir), et la catégorie FFTA quand elle diffère de celle choisie (sauf débutant et découverte).
 
 Protection des données :
