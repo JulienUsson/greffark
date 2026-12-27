@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 
-export type Mail = { to: string; subject: string; text: string };
+export type Mail = { to: string; subject: string; text: string; html?: string };
 
 export interface Mailer {
   send(mail: Mail): Promise<void>;

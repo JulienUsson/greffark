@@ -1,5 +1,6 @@
 import { FACE_LABELS, findAgeCategory, priceFor, WEAPONS, type Prices, type Weapon } from '../shared/categories';
 import type { Mail } from './mailer';
+import { archerCard, button, esc, layout, note, paragraph, total as totalBox, type DepartLine } from './mailLayout';
 import { archerFace } from './registrations';
 import type { Archer, Depart, Entry, Competition } from './db/schema';
 
@@ -22,6 +23,16 @@ function manageLink(publicUrl: string, archer: Archer): string {
   return `${publicUrl.replace(/\/$/, '')}/inscription/${archer.token}`;
 }
 
+const activeDeparts = (list: { entry: Entry; depart: Depart }[]): DepartLine[] =>
+  list
+    .filter(({ entry }) => entry.status !== 'cancelled')
+    .sort((a, b) => a.depart.position - b.depart.position)
+    .map(({ entry, depart }) => ({ label: depart.label, position: depart.position, confirmed: entry.status === 'confirmed' }));
+
+const archerName = (archer: Archer) => `${esc(archer.lastName.toUpperCase())} ${esc(archer.firstName)}`;
+
+const archerDetails = (archer: Archer) => [[archer.club, `licence ${archer.licence}`].filter(Boolean).join(' · '), describe(archer)];
+
 export function confirmationMail(settings: Competition, archer: Archer, list: { entry: Entry; depart: Depart }[], publicUrl: string): Mail {
   const price = priceFor(archer.ageCategory, pricesOf(settings));
   const lines = list
@@ -30,9 +41,24 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
     .map(({ entry, depart }) => `- ${depart.label} : ${entry.status === 'confirmed' ? 'inscrit' : "en liste d'attente"}`);
   const confirmed = list.filter(({ entry }) => entry.status === 'confirmed').length;
   const total = price === null ? null : price * confirmed;
+  const waiting = list.some(({ entry }) => entry.status === 'waiting');
+  const html = layout(settings, publicUrl, {
+    preheader: confirmed > 0 ? `Inscription enregistrée, ${formatPrice(total)} à régler au greffe.` : "Inscription enregistrée en liste d'attente.",
+    heading: 'Inscription enregistrée',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(`Votre inscription au concours <strong>${esc(settings.name)}</strong> est enregistrée.`),
+      archerCard({ name: archerName(archer), details: archerDetails(archer), departs: activeDeparts(list) }),
+      confirmed > 0 ? totalBox('À régler au greffe à votre arrivée', formatPrice(total)) : '',
+      waiting ? note("Si une place se libère sur un départ où vous êtes en liste d'attente, vous serez inscrit automatiquement et prévenu par email.") : '',
+      button(manageLink(publicUrl, archer), 'Consulter ou modifier mon inscription'),
+      note("Ce lien est personnel : il permet aussi d'annuler l'inscription pour libérer la place."),
+    ].join(''),
+  });
   return {
     to: archer.email,
     subject: `Inscription — ${settings.name}`,
+    html,
     text: [
       `Bonjour ${archer.firstName},`,
       '',
@@ -72,9 +98,30 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
       '',
     ];
   });
+  const waiting = items.some(({ list }) => list.some(({ entry }) => entry.status === 'waiting'));
+  const html = layout(settings, publicUrl, {
+    preheader: `${items.length} archers inscrits, ${formatPrice(total)} à régler au greffe.`,
+    heading: 'Inscriptions enregistrées',
+    body: [
+      paragraph('Bonjour,'),
+      paragraph(`Les inscriptions de <strong>${items.length} archers</strong> au concours <strong>${esc(settings.name)}</strong> sont enregistrées.`),
+      ...items.map(({ archer, list }) =>
+        archerCard({
+          name: archerName(archer),
+          details: archerDetails(archer),
+          departs: activeDeparts(list),
+          link: { href: manageLink(publicUrl, archer), label: 'Consulter, modifier ou annuler →' },
+        }),
+      ),
+      totalBox('À régler au greffe à votre arrivée', formatPrice(total)),
+      waiting ? note("Si une place se libère sur un départ en liste d'attente, l'archer sera inscrit automatiquement et vous serez prévenu par email.") : '',
+      note('Chaque lien est personnel à un archer : il permet de modifier ou d’annuler son inscription.'),
+    ].join(''),
+  });
   return {
     to: items[0]!.archer.email,
     subject: `Inscriptions — ${settings.name}`,
+    html,
     text: [
       'Bonjour,',
       '',
@@ -93,9 +140,22 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
 
 export function promotionMail(settings: Competition, archer: Archer, depart: Depart, publicUrl: string): Mail {
   const price = priceFor(archer.ageCategory, pricesOf(settings));
+  const html = layout(settings, publicUrl, {
+    preheader: `Vous êtes maintenant inscrit au ${depart.label}.`,
+    heading: 'Une place s’est libérée',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(`Une place s'est libérée : vous passez de la liste d'attente aux inscrits du <strong>${esc(depart.label)}</strong>.`),
+      archerCard({ name: archerName(archer), details: archerDetails(archer), departs: [{ label: depart.label, position: depart.position, confirmed: true }] }),
+      totalBox('À régler au greffe pour ce départ', formatPrice(price)),
+      paragraph("Si vous ne pouvez plus venir, merci d'annuler pour libérer la place."),
+      button(manageLink(publicUrl, archer), 'Gérer mon inscription'),
+    ].join(''),
+  });
   return {
     to: archer.email,
     subject: `Place libérée — ${depart.label} — ${settings.name}`,
+    html,
     text: [
       `Bonjour ${archer.firstName},`,
       '',
@@ -108,9 +168,22 @@ export function promotionMail(settings: Competition, archer: Archer, depart: Dep
 }
 
 export function linkMail(settings: Competition, archer: Archer, publicUrl: string): Mail {
+  const html = layout(settings, publicUrl, {
+    preheader: 'Le lien pour consulter ou modifier votre inscription.',
+    heading: 'Votre lien d’inscription',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(
+        `Voici le lien pour consulter ou modifier l'inscription de <strong>${archerName(archer)}</strong> au concours <strong>${esc(settings.name)}</strong>.`,
+      ),
+      button(manageLink(publicUrl, archer), 'Ouvrir mon inscription'),
+      note("Vous n'avez pas demandé ce lien ? Ignorez simplement cet email."),
+    ].join(''),
+  });
   return {
     to: archer.email,
     subject: `Votre inscription — ${settings.name}`,
+    html,
     text: [
       `Bonjour ${archer.firstName},`,
       '',
