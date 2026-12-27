@@ -71,8 +71,13 @@ export async function sendReminders(db: Db, send: Send, publicUrl: string, now =
         .returning({ id: archers.id });
       if (!claimed) continue;
       const entriesOf = await archerEntries(db, archer.id);
-      await send([reminderMail(competition, archer, entriesOf, publicUrl, targets)]);
-      sent++;
+      try {
+        await send([reminderMail(competition, archer, entriesOf, publicUrl, targets)]);
+        sent++;
+      } catch (err) {
+        await db.update(archers).set({ reminderSentAt: null }).where(eq(archers.id, archer.id));
+        console.error(`Rappel à ${archer.email} non envoyé, nouvel essai plus tard`, err);
+      }
     }
   }
   return sent;
@@ -125,8 +130,13 @@ export async function sendDigests(db: Db, send: Send, publicUrl: string, now = n
     if (created.length === 0 && cancelled.length === 0) continue;
     const mail = digestMail(competition, created, cancelled, await competitionFill(db, competition.id), publicUrl);
     if (!mail.to) continue;
-    await send([mail]);
-    sent++;
+    try {
+      await send([mail]);
+      sent++;
+    } catch (err) {
+      await db.update(competitions).set({ digestSentAt: previous }).where(eq(competitions.id, competition.id));
+      console.error(`Récapitulatif du concours ${competition.slug} non envoyé, nouvel essai plus tard`, err);
+    }
   }
   return sent;
 }
@@ -134,13 +144,7 @@ export async function sendDigests(db: Db, send: Send, publicUrl: string, now = n
 export function scheduleMails(db: Db, mailer: Mailer, publicUrl: string, log: (message: string) => void = console.log): () => void {
   let running = false;
   const send: Send = async (mails) => {
-    for (const mail of mails.filter((m) => m.to)) {
-      try {
-        await mailer.send(mail);
-      } catch (err) {
-        log(`Envoi de l'email à ${mail.to} impossible : ${(err as Error).message}`);
-      }
-    }
+    for (const mail of mails.filter((m) => m.to)) await mailer.send(mail);
   };
   const tick = async () => {
     if (running) return;

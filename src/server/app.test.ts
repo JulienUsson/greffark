@@ -878,6 +878,25 @@ describe('rappel avant le concours', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('réessaie plus tard quand l’envoi échoue', async () => {
+    await db.update(schema.competitions).set({ startDate: '2027-01-10' });
+    await register();
+    await db.update(schema.archers).set({ createdAt: new Date('2026-12-01T10:00:00Z') });
+    const failing = async () => {
+      throw new Error('SMTP 421');
+    };
+    expect(await sendReminders(db, failing, config.publicUrl, new Date('2027-01-07T10:00:00Z'))).toBe(0);
+    expect((await db.select().from(schema.archers))[0]!.reminderSentAt).toBeNull();
+    const sent: unknown[] = [];
+    expect(await sendReminders(db, async (m) => void sent.push(...m), config.publicUrl, new Date('2027-01-07T10:15:00Z'))).toBe(1);
+
+    await db.update(schema.competitions).set({ notifyMode: 'daily', notifyEmails: 'orga@example.org', digestSentAt: new Date('2027-01-06T07:30:00Z') });
+    await db.update(schema.entries).set({ createdAt: new Date('2027-01-06T12:00:00Z') });
+    expect(await sendDigests(db, failing, config.publicUrl, new Date('2027-01-07T08:00:00Z'))).toBe(0);
+    expect((await db.select().from(schema.competitions))[0]!.digestSentAt).toEqual(new Date('2027-01-06T07:30:00Z'));
+    expect(await sendDigests(db, async (m) => void sent.push(...m), config.publicUrl, new Date('2027-01-07T08:15:00Z'))).toBe(1);
+  });
+
   it('ne relance pas quand le rappel est désactivé ou le concours archivé', async () => {
     await db.update(schema.competitions).set({ startDate: '2027-01-10', reminderDays: 0 });
     await register();
