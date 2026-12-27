@@ -31,9 +31,14 @@ export type PublicSettings = MandatFields & {
   name: string;
   info: string;
   registrationOpen: boolean;
+  publicList: boolean;
   prices: { youth: number | null; adult: number | null; beginner: number | null };
   licenceLookup: boolean;
 };
+
+export type PublicArcher = { lastName: string; firstName: string; club: string; sex: 'F' | 'H'; ageCategory: string; weapon: string; face: Face };
+
+export type PublicEntries = { departs: { id: number; label: string; day: string; capacity: number; confirmed: PublicArcher[]; waiting: PublicArcher[] }[] };
 
 export type LicenceLookup = { lastName: string; firstName: string; sex: 'F' | 'H'; club: string; ageCategory: string | null; canParticipate: boolean };
 

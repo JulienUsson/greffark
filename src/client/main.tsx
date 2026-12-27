@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Admin } from './admin/Admin';
 import { Manage } from './pages/Manage';
+import { Entrants } from './pages/Entrants';
 import { Mandat } from './pages/Mandat';
 import { Home } from './pages/Home';
 import { LegacyMandat } from './pages/LegacyMandat';
@@ -22,6 +23,7 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/" element={<Home />} />
         <Route path="/c/:slug" element={<Register />} />
         <Route path="/c/:slug/mandat" element={<Mandat />} />
+        <Route path="/c/:slug/inscrits" element={<Entrants />} />
         <Route path="/inscription/:token" element={<Manage />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/admin/:id" element={<Admin />} />

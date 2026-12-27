@@ -44,6 +44,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
     closing: s.closing,
     shootingStart: s.shootingStart,
     registrationOpen: s.registrationOpen,
+    publicList: s.publicList,
     registrationDeadline: s.registrationDeadline ?? '',
     priceYouth: toEuros(s.priceYouth),
     priceAdult: toEuros(s.priceAdult),
@@ -121,6 +122,15 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
         <label className="choice" style={{ marginBottom: 12 }}>
           <input type="checkbox" checked={form.registrationOpen} onChange={(e) => set('registrationOpen', e.target.checked)} />
           <strong>Inscriptions ouvertes</strong>
+        </label>
+        <label className="choice" style={{ marginBottom: 12 }}>
+          <input type="checkbox" checked={form.publicList} onChange={(e) => set('publicList', e.target.checked)} />
+          <span>
+            <strong>Publier la liste des inscrits</strong>{' '}
+            <Link to={`/c/${data.settings.slug}/inscrits`} className="hint">
+              (nom, club, catégorie et arme, par départ)
+            </Link>
+          </span>
         </label>
         <div className="grid-2">
           {text('organizer', 'Club organisateur', "ex : Ar'Club Land")}

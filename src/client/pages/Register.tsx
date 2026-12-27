@@ -199,6 +199,12 @@ export function Register() {
       <p className="subtitle">
         {competitionSubtitle(settings) && `${competitionSubtitle(settings)} · `}
         <Link to={`/c/${slug}/mandat`}>Voir le mandat</Link>
+        {settings.publicList && (
+          <>
+            {' · '}
+            <Link to={`/c/${slug}/inscrits`}>Voir les inscrits</Link>
+          </>
+        )}
       </p>
       {settings.registrationOpen && settings.registrationDeadline && (
         <div className="alert warn">Inscription avant le {formatDate(settings.registrationDeadline, true)}.</div>
@@ -265,6 +271,7 @@ export function Register() {
               <input type="checkbox" required checked={contact.consent} onChange={(e) => setContact((c) => ({ ...c, consent: e.target.checked }))} />
               <span>
                 J'accepte que ces informations soient utilisées par le club organisateur pour gérer ce concours. Elles sont supprimées après le concours.
+                {settings.publicList && " Le nom, le prénom, le club, la catégorie et l'arme de chaque archer apparaissent sur la liste publique des inscrits."}
               </span>
             </label>
           </div>

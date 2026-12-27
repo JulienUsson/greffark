@@ -22,6 +22,13 @@
       "when": 1798378357670,
       "tag": "0002_sans_texte_libre",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798379613429,
+      "tag": "0003_liste_publique",
+      "breakpoints": true
     }
   ]
 }
