@@ -13,8 +13,14 @@ export const competitions = pgTable('competitions', {
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   stats: jsonb('stats').$type<CompetitionStats>(),
   name: text('name').notNull().default('Concours salle 18 m'),
-  location: text('location').notNull().default(''),
-  dates: text('dates').notNull().default(''),
+  startDate: date('start_date', { mode: 'string' }),
+  endDate: date('end_date', { mode: 'string' }),
+  venue: text('venue').notNull().default(''),
+  address: text('address').notNull().default(''),
+  mentions: text('mentions').notNull().default(''),
+  contactName: text('contact_name').notNull().default(''),
+  contactPhone: text('contact_phone').notNull().default(''),
+  contactEmail: text('contact_email').notNull().default(''),
   info: text('info').notNull().default(''),
   registrationOpen: boolean('registration_open').notNull().default(false),
   priceYouth: integer('price_youth').default(700),
@@ -55,6 +61,8 @@ export const departs = pgTable('departs', {
   greffe: text('greffe').notNull().default(''),
   warmup: text('warmup').notNull().default(''),
   results: text('results').notNull().default(''),
+  finish: text('finish').notNull().default(''),
+  rhythm: text('rhythm').notNull().default(''),
 });
 
 export const assets = pgTable('assets', {

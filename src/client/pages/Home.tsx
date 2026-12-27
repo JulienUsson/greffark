@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { formatDate } from '../../shared/mandat';
+import { competitionSubtitle, formatDate } from '../../shared/mandat';
 import { api, type PublicList } from '../api';
 import { Brand, DepartFills, useAsync } from '../components';
 
@@ -19,7 +19,7 @@ export function Home() {
             {data.competitions.map((c) => (
               <Link key={c.slug} to={`/c/${c.slug}`} className="card competition">
                 <h2>{c.name}</h2>
-                <p className="subtitle">{[c.dates, c.location].filter(Boolean).join(' · ')}</p>
+                <p className="subtitle">{competitionSubtitle(c)}</p>
                 {c.departs.length > 0 && <DepartFills departs={c.departs} />}
                 {c.registrationOpen ? (
                   <span className="pill ok">
@@ -40,7 +40,7 @@ export function Home() {
                 {data.history.map((c) => (
                   <Link key={c.slug} to={`/c/${c.slug}`} className="card competition past">
                     <h3>{c.name}</h3>
-                    <p className="subtitle">{[c.dates, c.location].filter(Boolean).join(' · ')}</p>
+                    <p className="subtitle">{competitionSubtitle(c)}</p>
                     {c.stats && (
                       <span className="hint">
                         {c.stats.archers} archers · {c.stats.clubs.length} clubs

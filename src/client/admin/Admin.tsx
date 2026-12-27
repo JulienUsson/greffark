@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { competitionSubtitle, formatDateRange } from '../../shared/mandat';
 import { api, ApiError, type AdminCompetition, type Overview } from '../api';
 import { StatsView } from '../pages/History';
 import { Brand, useAsync } from '../components';
 import { Dashboard } from './Dashboard';
 import { Entries } from './Entries';
 import { Exports } from './Exports';
+import { Licensees } from './Licensees';
 import { PlanView } from './PlanView';
 import { SettingsForm } from './SettingsForm';
 
@@ -72,7 +74,7 @@ function Competitions({ list }: { list: AdminCompetition[] }) {
   const row = (c: AdminCompetition) => (
     <Link key={c.id} to={`/admin/${c.id}`} className="card competition">
       <h3>{c.name}</h3>
-      <p className="subtitle">{[c.dates, c.location].filter(Boolean).join(' · ') || 'Dates et lieu à renseigner'}</p>
+      <p className="subtitle">{competitionSubtitle(c) || 'Dates et lieu à renseigner'}</p>
       {c.archivedAt ? (
         <span className="hint">Archivé · {c.confirmed} tirs</span>
       ) : (
@@ -104,7 +106,7 @@ function Competitions({ list }: { list: AdminCompetition[] }) {
               {list.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
-                  {c.dates ? ` (${c.dates})` : ''}
+                  {c.startDate ? ` (${formatDateRange(c.startDate, c.endDate)})` : ''}
                 </option>
               ))}
             </select>
@@ -114,6 +116,7 @@ function Competitions({ list }: { list: AdminCompetition[] }) {
         {error && <div className="alert error">{error}</div>}
         <button type="submit">Créer le concours</button>
       </form>
+      <Licensees />
       {past.length > 0 && (
         <>
           <h2>Historique</h2>

@@ -1,5 +1,6 @@
 import { findAgeCategory, WEAPONS } from '../../shared/categories';
 import type { CompetitionStats } from '../../shared/stats';
+import { competitionSubtitle } from '../../shared/mandat';
 import type { PublicData } from '../api';
 
 export function History({ data }: { data: PublicData }) {
@@ -7,7 +8,7 @@ export function History({ data }: { data: PublicData }) {
   return (
     <>
       <h1>{settings.name}</h1>
-      <p className="subtitle">{[settings.dates, settings.location].filter(Boolean).join(' · ')}</p>
+      <p className="subtitle">{competitionSubtitle(settings)}</p>
       <div className="alert warn">Ce concours est terminé. Les inscriptions sont fermées.</div>
       {data.stats && <StatsView stats={data.stats} />}
     </>

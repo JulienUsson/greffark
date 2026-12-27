@@ -12,7 +12,7 @@ import {
   type Sex,
   type Weapon,
 } from '../../shared/categories';
-import { allowedCategories, formatDate } from '../../shared/mandat';
+import { allowedCategories, competitionSubtitle, formatDate } from '../../shared/mandat';
 import { api, ApiError, formatPrice, type LicenceLookup, type MyRegistration, type PublicData } from '../api';
 import { Brand, DepartFills, FaceBadge, useAsync } from '../components';
 import { History } from './History';
@@ -197,7 +197,8 @@ export function Register() {
         </p>
       )}
       <p className="subtitle">
-        {[settings.dates, settings.location].filter(Boolean).join(' · ')} · <Link to={`/c/${slug}/mandat`}>Voir le mandat</Link>
+        {competitionSubtitle(settings) && `${competitionSubtitle(settings)} · `}
+        <Link to={`/c/${slug}/mandat`}>Voir le mandat</Link>
       </p>
       {settings.registrationOpen && settings.registrationDeadline && (
         <div className="alert warn">Inscription avant le {formatDate(settings.registrationDeadline, true)}.</div>

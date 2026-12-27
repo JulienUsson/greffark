@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { findAgeCategory, priceFor, WEAPONS } from '../../shared/categories';
+import { competitionSubtitle } from '../../shared/mandat';
 import { api, formatPrice, type MyRegistration, type PublicData } from '../api';
 import { Brand, FaceBadge, StatusPill, useAsync } from '../components';
 
@@ -54,7 +55,7 @@ export function Manage() {
     <main className="page">
       <Brand />
       <h1>{settings.name}</h1>
-      <p className="subtitle">{[settings.dates, settings.location].filter(Boolean).join(' · ')}</p>
+      <p className="subtitle">{competitionSubtitle(settings)}</p>
       {search.get('nouveau') && (
         <div className="alert success">Inscription enregistrée. Un email de confirmation vous a été envoyé avec le lien vers cette page.</div>
       )}

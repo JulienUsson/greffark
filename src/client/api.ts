@@ -6,6 +6,14 @@ import type { CompetitionStats } from '../shared/stats';
 export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
 
 export type MandatFields = {
+  startDate: string | null;
+  endDate: string | null;
+  venue: string;
+  address: string;
+  mentions: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string;
   organizer: string;
   coordinates: string;
   referees: string;
@@ -21,8 +29,6 @@ export type MandatFields = {
 
 export type PublicSettings = MandatFields & {
   name: string;
-  location: string;
-  dates: string;
   info: string;
   registrationOpen: boolean;
   prices: { youth: number | null; adult: number | null; beginner: number | null };
@@ -33,7 +39,7 @@ export type LicenceLookup = { lastName: string; firstName: string; sex: 'F' | 'H
 
 export type LicenseesStatus = { count: number; importedAt: string | null };
 
-export type Schedule = { day: string; greffe: string; warmup: string; results: string };
+export type Schedule = { day: string; greffe: string; warmup: string; results: string; finish: string; rhythm: string };
 
 export type PublicDepart = Schedule & { id: number; label: string; remaining: FaceCounts; confirmed: number; waiting: number; capacity: number };
 
@@ -53,8 +59,10 @@ export type PublicData = {
 export type CompetitionSummary = {
   slug: string;
   name: string;
-  dates: string;
-  location: string;
+  startDate: string | null;
+  endDate: string | null;
+  venue: string;
+  address: string;
   registrationOpen: boolean;
   registrationDeadline: string | null;
 };

@@ -154,14 +154,26 @@ describe('mandat', () => {
     const cookie = await adminCookie();
     await app.request(
       `/api/admin/departs/${departIds[0]}`,
-      json('PUT', { label: 'Départ 1', buttes: 15, position: 1, day: 'Samedi', greffe: '13h15', warmup: '13h45', results: '18h30' }, cookie),
+      json(
+        'PUT',
+        { label: 'Départ 1', buttes: 15, position: 1, day: '2026-11-28', greffe: '13:15', warmup: '13:45', results: '18:30', finish: '18:00', rhythm: 'AB/CD' },
+        cookie,
+      ),
     );
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     const upload = await app.request(`${A()}/assets`, json('POST', { kind: 'header-left', mime: 'image/png', data: png.toString('base64') }, cookie));
     expect(upload.status).toBe(201);
     const { id } = await upload.json();
     const pub = await (await app.request(C)).json();
-    expect(pub.departs[0]).toMatchObject({ day: 'Samedi', greffe: '13h15', warmup: '13h45', results: '18h30', capacity: 60 });
+    expect(pub.departs[0]).toMatchObject({
+      day: '2026-11-28',
+      greffe: '13:15',
+      warmup: '13:45',
+      results: '18:30',
+      finish: '18:00',
+      rhythm: 'AB/CD',
+      capacity: 60,
+    });
     expect(pub.assets).toEqual([{ id, kind: 'header-left', position: expect.any(Number) }]);
     const image = await app.request(`/api/assets/${id}`);
     expect(image.headers.get('content-type')).toBe('image/png');
@@ -353,16 +365,25 @@ describe('plusieurs concours', () => {
 
   it('crée un concours en reprenant les paramètres, départs et logos d’un autre', async () => {
     const cookie = await adminCookie();
-    await db.update(schema.competitions).set({ location: 'Lempdes', dates: '28 et 29 novembre', registrationDeadline: '2026-11-20' });
-    await db.update(schema.departs).set({ buttes: 12, day: 'Samedi 28 novembre', greffe: '8h30' }).where(eq(schema.departs.id, departIds[0]!));
+    await db
+      .update(schema.competitions)
+      .set({ venue: 'COSEC', address: '63370 Lempdes', startDate: '2026-11-28', endDate: '2026-11-29', registrationDeadline: '2026-11-20' });
+    await db.update(schema.departs).set({ buttes: 12, day: '2026-11-28', greffe: '08:30' }).where(eq(schema.departs.id, departIds[0]!));
     await app.request(`${A()}/assets`, json('POST', { kind: 'partner', mime: 'image/png', data: Buffer.from('logo').toString('base64') }, cookie));
     const res = await create(cookie, { name: 'Concours salle 18 m', copyFrom: competitionId });
     expect(res.status).toBe(201);
     const { id, slug } = await res.json();
     expect(slug).toBe('concours-salle-18-m-2');
     const copy = await (await app.request(`/api/admin/competitions/${id}/overview`, { headers: { Cookie: cookie } })).json();
-    expect(copy.settings).toMatchObject({ location: 'Lempdes', dates: '', registrationDeadline: null, registrationOpen: false });
-    expect(copy.departs[0]).toMatchObject({ buttes: 12, day: '', greffe: '8h30' });
+    expect(copy.settings).toMatchObject({
+      venue: 'COSEC',
+      address: '63370 Lempdes',
+      startDate: null,
+      endDate: null,
+      registrationDeadline: null,
+      registrationOpen: false,
+    });
+    expect(copy.departs[0]).toMatchObject({ buttes: 12, day: '', greffe: '08:30' });
     expect(copy.assets).toHaveLength(1);
     const fresh = await (await create(cookie, { name: 'Salle Été' })).json();
     expect(fresh.slug).toBe('salle-ete');
@@ -396,6 +417,35 @@ describe('plusieurs concours', () => {
     expect((await update('salle-2027')).status).toBe(200);
     expect((await app.request('/api/competitions/salle-2027')).status).toBe(200);
     expect((await app.request(C)).status).toBe(404);
+  });
+
+  it('publie les dates, le lieu et le contact du concours', async () => {
+    const cookie = await adminCookie();
+    const settings = (await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json()).settings;
+    const update = (patch: Record<string, unknown>) => app.request(A(), json('PUT', { ...settings, ...patch }, cookie));
+    const place = { venue: 'COSEC', address: 'rue Antoine de Saint-Exupéry 63370 Lempdes', coordinates: '45.770637, 3.188556' };
+    expect((await update({ startDate: '2026-11-29', endDate: '2026-11-28' })).status).toBe(400);
+    expect((await update({ contactEmail: 'pas-un-email' })).status).toBe(400);
+    const ok = await update({
+      ...place,
+      startDate: '2026-11-28',
+      endDate: '2026-11-29',
+      mentions: 'selectif,crj',
+      contactName: 'Julie',
+      contactEmail: 'contact@club.fr',
+    });
+    expect(ok.status).toBe(200);
+    const pub = await (await app.request(C)).json();
+    expect(pub.settings).toMatchObject({
+      ...place,
+      startDate: '2026-11-28',
+      endDate: '2026-11-29',
+      mentions: 'selectif,crj',
+      contactName: 'Julie',
+      contactEmail: 'contact@club.fr',
+    });
+    const list = await (await app.request('/api/public')).json();
+    expect(list.competitions[0]).toMatchObject({ startDate: '2026-11-28', venue: 'COSEC' });
   });
 
   it('archive un concours : statistiques gardées, données personnelles supprimées', async () => {

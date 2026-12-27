@@ -43,16 +43,18 @@ Les codes de catégories et de blasons suivent le module « Règlement français
 
 ## Mandat
 
-La page `/c/<adresse>/mandat` reprend la mise en page d'un mandat de club et se remplit avec Administration ⇒ Paramètres :
+La page `/c/<adresse>/mandat` reprend les informations des mandats de club, aux couleurs du site, et se remplit avec Administration ⇒ Paramètres :
 
-- en-tête : logo du club, club organisateur, nom du concours, dates, logo à droite (ex : CRJ) ;
-- invitation avec le lieu et un lien vers les coordonnées GPS, arbitres, encart mis en avant ;
-- tableau des départs : jour, ouverture du greffe, échauffement, début des tirs, remise des résultats ;
-- tarifs (la tranche jeune suit les catégories ouvertes, ex : U13 à U21 quand U11 est fermé), lien et QR code vers le formulaire, date limite avec le jour de la semaine calculé ;
-- informations, récompenses, moyens de paiement, nombre d'archers par départ (4 par cible), formule de fin, logos des partenaires ;
+- en-tête : logo du club, club organisateur, intitulé, dates écrites en toutes lettres à partir du premier et du dernier jour (« samedi 28 et dimanche 29 novembre 2026 »), mentions « Sélectif pour le championnat de France » et « Support de la CRJ », logo à droite ;
+- invitation avec la salle, l'adresse et un lien vers la carte, encart mis en avant ;
+- tableau des horaires : jours, départs, ouverture du greffe, échauffement, début et fin des tirs, résultats, rythme (AB/CD…) ;
+- tarifs par départ (« tarif unique » quand jeunes et adultes paient pareil ; la tranche jeune suit les catégories ouvertes), lien et QR code vers le formulaire, date limite ;
+- informations, récompenses, arbitres, renseignements (nom, téléphone, email), moyens de paiement, formule de fin, logos des partenaires ;
 - fiche d'inscription des équipes sur une page à part, si des équipes sont renseignées.
 
-Dans les textes, `**texte**` met en gras. Le bouton « Imprimer ou enregistrer en PDF » produit le document à diffuser.
+Dans les paramètres, les dates se choisissent au calendrier, les heures des départs avec un champ horaire et le jour de chaque départ parmi les jours du concours. La recherche de lieu interroge le service de géocodage de l'IGN (`data.geopf.fr`, gratuit, sans clé, appelé depuis le navigateur de l'administrateur) : choisir une salle ou une adresse remplit la salle, l'adresse et les coordonnées GPS.
+
+Dans les textes, `**texte**` met en gras. Le bouton « Imprimer ou enregistrer en PDF » produit le document à diffuser : chaque page est réduite si besoin pour tenir sur une feuille A4.
 
 Les catégories décochées dans les paramètres disparaissent du formulaire et sont refusées à l'inscription. Après la date limite, les inscriptions se ferment automatiquement (heure de Paris).
 
@@ -116,8 +118,11 @@ Pour un test local, ajouter aussi `http://localhost:5173/api/admin/oidc/callback
 
 Facultatif : sans base importée, rien ne change.
 
-1. Dans l'espace dirigeant FFTA, télécharger `parametres_ianseo.ffta`, le même fichier que celui qu'utilise Ianseo (https://dirigeant.ffta.fr/ianseo/download/parametres_ianseo.ffta, connexion requise).
-2. Administration ⇒ Exports ⇒ « Importer la base ». Pour la mettre à jour, importer le nouveau fichier : il remplace l'ancien.
+La base est commune à tous les concours, sur la page d'accueil de l'administration (sous la liste des concours).
+
+1. Se connecter à l'espace dirigeant FFTA (https://dirigeant.ffta.fr) avec un compte dirigeant du club.
+2. Dans le même navigateur, ouvrir https://dirigeant.ffta.fr/ianseo/download/parametres_ianseo.ffta : le fichier `parametres_ianseo.ffta` se télécharge. C'est celui que télécharge Ianseo pour sa mise à jour des tables. Sans connexion, la FFTA renvoie vers sa page de connexion.
+3. Administration ⇒ « Base des licenciés FFTA » : déposer le fichier. Pour la mettre à jour, déposer le nouveau fichier : il remplace l'ancien. La carte signale une base importée depuis plus de 30 jours.
 
 Ensuite :
 

@@ -1,20 +1,42 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AGE_CATEGORIES } from '../../shared/categories';
-import { allowedCategories, PAYMENT_METHODS, splitList, youthRange } from '../../shared/mandat';
+import {
+  allowedCategories,
+  competitionDays,
+  dayLabel,
+  DISCIPLINES,
+  formatDateRange,
+  mapsUrl,
+  MENTIONS,
+  PAYMENT_METHODS,
+  splitList,
+  toTimeInput,
+  youthRange,
+} from '../../shared/mandat';
 import { api, type AdminDepart, type Asset, type Overview, type Schedule } from '../api';
+import { PlaceSearch } from './PlaceSearch';
 
 const toEuros = (cents: number | null) => (cents === null ? '' : String(cents / 100).replace('.', ','));
 const toCents = (euros: string) => (euros.trim() === '' ? null : Math.round(Number(euros.replace(',', '.')) * 100));
+
+type TextKey =
+  'name' | 'organizer' | 'venue' | 'address' | 'coordinates' | 'contactName' | 'contactPhone' | 'contactEmail' | 'referees' | 'shootingStart' | 'closing';
 
 export function SettingsForm({ data, onChange }: { data: Overview; onChange: () => void }) {
   const s = data.settings;
   const [form, setForm] = useState({
     name: s.name,
     organizer: s.organizer,
-    location: s.location,
+    mentions: splitList(s.mentions),
+    startDate: s.startDate ?? '',
+    endDate: s.endDate ?? '',
+    venue: s.venue,
+    address: s.address,
     coordinates: s.coordinates,
-    dates: s.dates,
+    contactName: s.contactName,
+    contactPhone: s.contactPhone,
+    contactEmail: s.contactEmail,
     referees: s.referees,
     highlight: s.highlight,
     info: s.info,
@@ -33,24 +55,29 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
   });
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string }>();
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
-  const toggle = (key: 'payments' | 'excluded', code: string, on: boolean) =>
+  const toggle = (key: 'payments' | 'excluded' | 'mentions', code: string, on: boolean) =>
     setForm((f) => ({ ...f, [key]: on ? [...f[key], code] : f[key].filter((c) => c !== code) }));
   const youth = youthRange(allowedCategories(form.excluded.join(',')));
+  const shownDates = formatDateRange(form.startDate, form.endDate);
+  const map = mapsUrl(form.coordinates, [form.venue, form.address].filter(Boolean).join(', '));
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const { payments, excluded, ...rest } = form;
+      const { payments, excluded, mentions, ...rest } = form;
       await api(`/api/admin/competitions/${s.id}`, {
         method: 'PUT',
         body: {
           ...rest,
+          startDate: form.startDate || null,
+          endDate: form.endDate && form.endDate !== form.startDate ? form.endDate : null,
           registrationDeadline: form.registrationDeadline || null,
           priceYouth: toCents(form.priceYouth),
           priceAdult: toCents(form.priceAdult),
           priceBeginner: toCents(form.priceBeginner),
           payments: payments.join(','),
           excludedCategories: excluded.join(','),
+          mentions: mentions.join(','),
         },
       });
       setMessage({ kind: 'success', text: 'Paramètres enregistrés.' });
@@ -60,10 +87,17 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
     }
   };
 
-  const text = (key: 'name' | 'organizer' | 'location' | 'coordinates' | 'dates' | 'referees' | 'shootingStart' | 'closing', label: string, placeholder = '') => (
+  const text = (key: TextKey, label: string, placeholder = '', type = 'text', extra: ReactNode = null) => (
     <label className="field">
       <span>{label}</span>
-      <input type="text" value={form[key]} placeholder={placeholder} onChange={(e) => set(key, e.target.value)} />
+      <input
+        type={type}
+        value={form[key]}
+        placeholder={placeholder}
+        onChange={(e) => set(key, e.target.value)}
+        list={key === 'name' ? 'disciplines' : undefined}
+      />
+      {extra}
     </label>
   );
   const area = (key: 'highlight' | 'info' | 'rewards' | 'teams', label: string, hint: string, rows = 5) => (
@@ -76,7 +110,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
 
   return (
     <>
-      <form className="card" onSubmit={save}>
+      <form className="card settings" onSubmit={save}>
         <div className="summary">
           <h2>Concours</h2>
           <Link to={`/c/${data.settings.slug}/mandat`} className="button secondary small">
@@ -90,28 +124,94 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
         </label>
         <div className="grid-2">
           {text('organizer', 'Club organisateur', "ex : Ar'Club Land")}
-          {text('name', 'Nom du concours', 'ex : Compétition 2x18m + CRJ')}
-          {text('dates', 'Dates', 'ex : les 28 et 29 novembre 2026')}
+          {text('name', 'Intitulé du concours', 'ex : Compétition 2x18m + CRJ')}
+          <datalist id="disciplines">
+            {DISCIPLINES.map((d) => (
+              <option key={d} value={d} />
+            ))}
+          </datalist>
+        </div>
+        <div className="choices" style={{ marginBottom: 12 }}>
+          {MENTIONS.map((m) => (
+            <label key={m.code} className="choice">
+              <input type="checkbox" checked={form.mentions.includes(m.code)} onChange={(e) => toggle('mentions', m.code, e.target.checked)} />
+              {m.label}
+            </label>
+          ))}
+        </div>
+        <label className="field">
+          <span>Adresse de la page</span>
+          <input type="text" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={form.slug} onChange={(e) => set('slug', e.target.value)} />
+          <span className="hint">
+            {window.location.origin}/c/{form.slug || '…'} · lettres minuscules, chiffres et tirets. La changer casse les liens et QR codes déjà diffusés.
+          </span>
+        </label>
+
+        <h3>Dates</h3>
+        <div className="grid-3">
           <label className="field">
-            <span>Adresse de la page</span>
-            <input type="text" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={form.slug} onChange={(e) => set('slug', e.target.value)} />
-            <span className="hint">
-              {window.location.origin}/c/{form.slug || '…'} · lettres minuscules, chiffres et tirets. La changer casse les liens et QR codes déjà diffusés.
-            </span>
+            <span>Premier jour</span>
+            <input type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Dernier jour</span>
+            <input type="date" value={form.endDate} min={form.startDate || undefined} onChange={(e) => set('endDate', e.target.value)} />
+            <span className="hint">Vide pour un concours d'une journée.</span>
           </label>
           <label className="field">
             <span>Date limite d'inscription</span>
-            <input type="date" value={form.registrationDeadline} onChange={(e) => set('registrationDeadline', e.target.value)} />
+            <input
+              type="date"
+              value={form.registrationDeadline}
+              max={form.startDate || undefined}
+              onChange={(e) => set('registrationDeadline', e.target.value)}
+            />
             <span className="hint">Les inscriptions se ferment automatiquement le lendemain.</span>
           </label>
-          {text('location', 'Lieu', 'ex : COSEC, rue Antoine de Saint-Exupéry, 63370 LEMPDES')}
-          {text('coordinates', 'Coordonnées GPS', 'ex : 45.7705, 3.1885')}
-          {text('referees', 'Arbitre(s)')}
-          {text('shootingStart', 'Début des tirs')}
         </div>
-        {area('highlight', 'Encart mis en avant', 'Affiché en rouge sous les arbitres (ex : Coupe Régionale Jeune). **texte** pour du gras.', 2)}
-        {area('info', 'Informations', 'Sélectif, catégories, blasons, rythme de tir, tenue, licence, buvette… **texte** pour du gras.', 7)}
+        {shownDates && (
+          <p className="preview-line">
+            Sur le mandat : <strong>{shownDates}</strong>
+          </p>
+        )}
+
+        <h3>Lieu</h3>
+        <PlaceSearch onPick={(place) => setForm((f) => ({ ...f, venue: place.venue || f.venue, address: place.address, coordinates: place.coordinates }))} />
+        <div className="grid-3">
+          {text('venue', 'Salle', 'ex : COSEC')}
+          {text('address', 'Adresse', 'ex : rue Antoine de Saint-Exupéry, 63370 Lempdes')}
+          {text(
+            'coordinates',
+            'Coordonnées GPS',
+            'ex : 45.7705, 3.1885',
+            'text',
+            map && (
+              <a className="hint" href={map} target="_blank" rel="noreferrer">
+                Vérifier sur la carte ↗
+              </a>
+            ),
+          )}
+        </div>
+
+        <h3>Contacts</h3>
+        <div className="grid-3">
+          {text('contactName', 'Renseignements', 'ex : Geneviève Duport')}
+          {text('contactPhone', 'Téléphone', 'ex : 06 12 34 56 78', 'tel')}
+          {text('contactEmail', 'Email', 'ex : concours@monclub.fr', 'email')}
+        </div>
+        {text('referees', 'Arbitre(s)', 'ex : Jean-Maurice Martin et Bernard Gorsse')}
+
+        <h3>Contenu du mandat</h3>
+        {text('shootingStart', 'Début des tirs', "ex : À l'issue des 3 volées d'échauffement")}
+        {area(
+          'highlight',
+          'Encart mis en avant',
+          'Affiché en évidence sous le titre (ex : Coupe Régionale Jeune, priorité aux débutants). **texte** pour du gras.',
+          2,
+        )}
+        {area('info', 'Informations', 'Catégories, blasons, rythme de tir, tenue, licence, buvette… **texte** pour du gras.', 7)}
         {area('rewards', 'Récompenses', 'Individuelles, équipes, jour des podiums…', 5)}
+        {area('teams', 'Fiche équipes', 'Une équipe par ligne (ex : Équipe classique féminine). Laisser vide pour ne pas imprimer la fiche.', 4)}
         {text('closing', 'Formule de fin', 'ex : Amitiés sportives.')}
 
         <h3>Catégories ouvertes</h3>
@@ -125,7 +225,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
         </div>
 
         <h3>Tarifs par départ (€)</h3>
-        <div className="grid-2">
+        <div className="grid-3">
           <label className="field">
             <span>Jeunes{youth ? ` (${youth})` : ''}</span>
             <input type="text" inputMode="decimal" value={form.priceYouth} onChange={(e) => set('priceYouth', e.target.value)} />
@@ -149,16 +249,17 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
             </label>
           ))}
         </div>
-        {area('teams', 'Fiche équipes', 'Une équipe par ligne (ex : Équipe classique féminine). Laisser vide pour ne pas imprimer la fiche.', 4)}
-        <button type="submit">Enregistrer</button>
+        <div className="form-save">
+          <button type="submit">Enregistrer</button>
+        </div>
       </form>
-      <Departs competitionId={s.id} departs={data.departs} onChange={onChange} />
+      <Departs competitionId={s.id} days={competitionDays(s.startDate, s.endDate)} departs={data.departs} onChange={onChange} />
       <Logos competitionId={s.id} assets={data.assets} onChange={onChange} />
     </>
   );
 }
 
-function Departs({ competitionId, departs, onChange }: { competitionId: number; departs: AdminDepart[]; onChange: () => void }) {
+function Departs({ competitionId, days, departs, onChange }: { competitionId: number; days: string[]; departs: AdminDepart[]; onChange: () => void }) {
   const [error, setError] = useState<string>();
   const [info, setInfo] = useState<string>();
   const run = async (fn: () => Promise<unknown>) => {
@@ -174,13 +275,22 @@ function Departs({ competitionId, departs, onChange }: { competitionId: number; 
   return (
     <div className="card">
       <h2>Départs</h2>
-      <p className="hint">Le numéro d'ordre doit correspondre au numéro de départ (session) dans Ianseo. Les horaires apparaissent sur le mandat.</p>
+      <p className="hint">
+        Le numéro d'ordre doit correspondre au numéro de départ (session) dans Ianseo. Les horaires apparaissent sur le mandat.
+        {days.length === 0 && ' Renseignez les dates du concours pour choisir le jour de chaque départ.'}
+      </p>
       {error && <div className="alert error">{error}</div>}
       {info && <div className="alert success">{info}</div>}
+      <datalist id="rhythms">
+        {['AB/CD', 'AB', 'ABC', 'ABCD'].map((r) => (
+          <option key={r} value={r} />
+        ))}
+      </datalist>
       {departs.map((d) => (
         <DepartRow
           key={d.id}
           depart={d}
+          days={days}
           onSave={(body) =>
             run(async () => {
               const res = await api<{ promoted: number }>(`/api/admin/departs/${d.id}`, { method: 'PUT', body });
@@ -209,36 +319,36 @@ function Departs({ competitionId, departs, onChange }: { competitionId: number; 
 
 type DepartBody = Schedule & { label: string; buttes: number; position: number };
 
-function DepartRow({ depart, onSave, onDelete }: { depart: AdminDepart; onSave: (body: DepartBody) => void; onDelete: () => void }) {
+function DepartRow({ depart, days, onSave, onDelete }: { depart: AdminDepart; days: string[]; onSave: (body: DepartBody) => void; onDelete: () => void }) {
   const initial = {
     position: String(depart.position),
     label: depart.label,
     buttes: String(depart.buttes),
     day: depart.day,
-    greffe: depart.greffe,
-    warmup: depart.warmup,
-    results: depart.results,
+    greffe: toTimeInput(depart.greffe),
+    warmup: toTimeInput(depart.warmup),
+    finish: toTimeInput(depart.finish),
+    results: toTimeInput(depart.results),
+    rhythm: depart.rhythm,
   };
   const [row, setRow] = useState(initial);
   const dirty = (Object.keys(initial) as (keyof typeof initial)[]).some((k) => row[k] !== initial[k]);
+  const change = (key: keyof typeof initial) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setRow((r) => ({ ...r, [key]: e.target.value }));
   const input = (key: keyof typeof initial, label: string, type = 'text', placeholder = '') => (
     <label className="field">
       <span>{label}</span>
-      <input type={type} min={1} value={row[key]} placeholder={placeholder} onChange={(e: ChangeEvent<HTMLInputElement>) => setRow((r) => ({ ...r, [key]: e.target.value }))} />
+      <input type={type} min={1} value={row[key]} placeholder={placeholder} onChange={change(key)} list={key === 'rhythm' ? 'rhythms' : undefined} />
     </label>
   );
+  const dayOptions = row.day && !days.includes(row.day) ? [row.day, ...days] : days;
   return (
     <div className="depart-block">
       <div className="depart-row">
         {input('position', 'N°', 'number')}
-        {input('label', 'Libellé')}
+        {input('label', 'Libellé', 'text', 'ex : Samedi après-midi')}
         {input('buttes', 'Cibles', 'number')}
         <div className="actions depart-actions">
-          <button
-            className="small"
-            disabled={!dirty}
-            onClick={() => onSave({ ...row, buttes: Number(row.buttes), position: Number(row.position) })}
-          >
+          <button className="small" disabled={!dirty} onClick={() => onSave({ ...row, buttes: Number(row.buttes), position: Number(row.position) })}>
             Enregistrer
           </button>
           <button className="danger small" onClick={onDelete}>
@@ -247,10 +357,26 @@ function DepartRow({ depart, onSave, onDelete }: { depart: AdminDepart; onSave: 
         </div>
       </div>
       <div className="depart-schedule">
-        {input('day', 'Jour', 'text', 'Samedi')}
-        {input('greffe', 'Ouverture du greffe', 'text', '13h15')}
-        {input('warmup', 'Échauffement', 'text', '13h45')}
-        {input('results', 'Résultats', 'text', '18h30')}
+        {days.length > 0 ? (
+          <label className="field">
+            <span>Jour</span>
+            <select value={row.day} onChange={change('day')}>
+              <option value="">—</option>
+              {dayOptions.map((d) => (
+                <option key={d} value={d}>
+                  {dayLabel(d)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          input('day', 'Jour', 'text', 'Samedi')
+        )}
+        {input('greffe', 'Greffe', 'time')}
+        {input('warmup', 'Échauffement', 'time')}
+        {input('finish', 'Fin des tirs', 'time')}
+        {input('results', 'Résultats', 'time')}
+        {input('rhythm', 'Rythme', 'text', 'AB/CD')}
       </div>
     </div>
   );

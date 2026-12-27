@@ -87,6 +87,8 @@ export type DepartSummary = {
   greffe: string;
   warmup: string;
   results: string;
+  finish: string;
+  rhythm: string;
   confirmed: number;
   waiting: number;
   buttesUsed: number;
@@ -112,6 +114,8 @@ export async function departSummaries(db: Db, competitionId: number): Promise<De
       greffe: d.greffe,
       warmup: d.warmup,
       results: d.results,
+      finish: d.finish,
+      rhythm: d.rhythm,
       confirmed: confirmed.length,
       waiting: all.filter((e) => e.entry.departId === d.id && e.entry.status === 'waiting').length,
       buttesUsed: buttesNeeded(counts),
