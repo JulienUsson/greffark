@@ -23,6 +23,7 @@ const empty = {
   trispot: false,
   email: '',
   phone: '',
+  note: '',
 };
 
 type Result = { existing: boolean; archer: { lastName: string; firstName: string; entries: { label: string; status: EntryStatus }[] } };
@@ -207,6 +208,10 @@ export function AddArcher({ competitionId, departs, onDone }: { competitionId: n
         <label className="field">
           <span>Téléphone (facultatif)</span>
           <input type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+        </label>
+        <label className="field span-2">
+          <span>Commentaire (visible seulement par les organisateurs)</span>
+          <textarea rows={2} maxLength={1000} value={form.note} onChange={(e) => set('note', e.target.value)} />
         </label>
       </div>
       <fieldset>

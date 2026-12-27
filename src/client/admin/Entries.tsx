@@ -15,10 +15,11 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
   const q = query.trim().toLowerCase();
   const rows = data.entries
     .filter((e) => depart === 'all' || e.departId === depart)
-    .filter((e) => !q || [e.archer.lastName, e.archer.firstName, e.archer.club, e.archer.licence].some((v) => v.toLowerCase().includes(q)));
+    .filter((e) => !q || [e.archer.lastName, e.archer.firstName, e.archer.club, e.archer.licence, e.archer.note].some((v) => v.toLowerCase().includes(q)));
   const departLabel = (id: number) => data.departs.find((d) => d.id === id)?.label ?? '';
 
   const [cancelling, setCancelling] = useState<Overview['entries'][number]>();
+  const [noting, setNoting] = useState<Overview['entries'][number]>();
 
   return (
     <>
@@ -31,7 +32,7 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
             </option>
           ))}
         </select>
-        <input type="text" placeholder="Rechercher (nom, club, licence)" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="text" placeholder="Rechercher (nom, club, licence, commentaire)" value={query} onChange={(e) => setQuery(e.target.value)} />
         <span className="hint">{rows.length} inscription(s)</span>
         <button className={adding === 'one' ? 'secondary' : ''} onClick={() => setAdding((a) => (a === 'one' ? undefined : 'one'))}>
           {adding === 'one' ? 'Fermer' : 'Ajouter un archer'}
@@ -49,6 +50,16 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
           onClose={() => setCancelling(undefined)}
           onDone={() => {
             setCancelling(undefined);
+            onChange();
+          }}
+        />
+      )}
+      {noting && (
+        <NoteDialog
+          entry={noting}
+          onClose={() => setNoting(undefined)}
+          onDone={() => {
+            setNoting(undefined);
             onChange();
           }}
         />
@@ -79,7 +90,10 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
                   <td>
                     <StatusPill status={e.status} />
                   </td>
-                  <td>{name}</td>
+                  <td>
+                    {name}
+                    {e.archer.note && <div className="archer-note">{e.archer.note}</div>}
+                  </td>
                   <td>
                     {e.archer.licence}
                     <LicenceBadge check={e.archer.licenceCheck} />
@@ -95,9 +109,14 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
                     {e.archer.phone && <div className="hint">{e.archer.phone}</div>}
                   </td>
                   <td>
-                    <button className="danger small" onClick={() => setCancelling(e)}>
-                      Annuler
-                    </button>
+                    <div className="row-actions">
+                      <button className="secondary small" onClick={() => setNoting(e)}>
+                        {e.archer.note ? 'Modifier le commentaire' : 'Commenter'}
+                      </button>
+                      <button className="danger small" onClick={() => setCancelling(e)}>
+                        Annuler
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -202,6 +221,69 @@ function CancelDialog({
           </button>
           <button type="submit" className="danger-fill" disabled={!matches || busy}>
             {busy ? 'Annulation…' : "Annuler l'inscription"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function NoteDialog({ entry, onClose, onDone }: { entry: Overview['entries'][number]; onClose: () => void; onDone: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [note, setNote] = useState(entry.archer.note);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const { archer } = entry;
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const submit = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api(`/api/admin/archers/${archer.id}/note`, { method: 'PUT', body: { note } });
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <dialog ref={dialog} className="modal" onClose={onClose}>
+      <form
+        method="dialog"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) submit();
+        }}
+      >
+        <h2>Commentaire</h2>
+        <div className="modal-archer">
+          <strong>
+            {archer.lastName.toUpperCase()} {archer.firstName}
+          </strong>
+          <span>
+            {archer.club} · {archer.licence}
+          </span>
+        </div>
+        <label className="field">
+          <span>Visible seulement par les organisateurs, sur tous les départs de l'archer</span>
+          <textarea
+            autoFocus
+            rows={5}
+            maxLength={1000}
+            value={note}
+            placeholder="ex. paiement reçu, arrive en retard, besoin d'une chaise…"
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        {error && <div className="alert error">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="secondary" onClick={() => dialog.current?.close()}>
+            Retour
+          </button>
+          <button type="submit" disabled={busy || note.trim() === archer.note}>
+            {busy ? 'Enregistrement…' : 'Enregistrer'}
           </button>
         </div>
       </form>

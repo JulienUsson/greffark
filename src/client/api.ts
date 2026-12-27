@@ -130,6 +130,7 @@ export type AdminEntry = {
     face: Face;
     email: string;
     phone: string;
+    note: string;
     licenceCheck: LicenceCheck | null;
   };
 };

@@ -342,6 +342,9 @@ select:disabled {
 
 .grid-2 > .span-2 {
   grid-column: 1 / -1;
+}
+
+.grid-2 > .hint.span-2 {
   margin-top: -6px;
 }
 
@@ -2033,4 +2036,22 @@ button.danger-fill:disabled {
 
 .grid-2 > .alert.span-2 {
   margin: 0;
+}
+
+.archer-note {
+  margin-top: 4px;
+  max-width: 320px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--gold);
+  background: color-mix(in srgb, var(--gold) 12%, var(--surface));
+  border-radius: 0 6px 6px 0;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  white-space: nowrap;
 }
