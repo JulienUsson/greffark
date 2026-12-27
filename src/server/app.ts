@@ -9,6 +9,7 @@ import { canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } fr
 import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, parisToday } from '../shared/mandat';
 import { computeStats, slugify } from '../shared/stats';
 import { adminAuth, type AuthConfig } from './auth';
+import { backupName, createBackup, describeBackup, dumpDatabase, listBackups, restoreDatabase, type BackupStore } from './backups';
 import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
@@ -153,8 +154,9 @@ const season = (c: Competition | undefined) => seasonYear(c?.registrationDeadlin
 const LOOKUP_WINDOW = 10 * 60 * 1000;
 const LOOKUP_LIMIT = 20;
 const MAX_FFTA_FILE = 64 * 1024 * 1024;
+const MAX_BACKUP_FILE = 128 * 1024 * 1024;
 
-export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; config: AppConfig }) {
+export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mailer; config: AppConfig; backups?: BackupStore }) {
   const app = new Hono();
   const lookups = new Map<string, number[]>();
   const allowLookup = (key: string) => {
@@ -699,6 +701,44 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     await db.transaction(clearLicensees);
     return c.json({ ok: true });
   });
+
+  const backupStore = () => {
+    if (!backups) throw new HttpError(503, 'Les sauvegardes automatiques ne sont pas configurées sur ce serveur');
+    return backups;
+  };
+
+  const download = (name: string, data: Buffer) =>
+    new Response(new Uint8Array(data), { headers: { 'content-type': 'application/gzip', 'content-disposition': `attachment; filename="${name}"` } });
+
+  const restoreFrom = async (data: Buffer) => {
+    if (backups) await createBackup(db, backups, 'avant-restauration');
+    return restoreDatabase(db, data).catch((error: Error) => {
+      throw new HttpError(400, error.message);
+    });
+  };
+
+  app.get('/api/admin/backups', async (c) => c.json({ enabled: Boolean(backups), backups: backups ? await listBackups(backups) : [] }));
+
+  app.post('/api/admin/backups', async (c) => c.json(await createBackup(db, backupStore(), 'manuel'), 201));
+
+  app.get('/api/admin/backups/export', async () => download(backupName(new Date(), 'manuel'), await dumpDatabase(db)));
+
+  app.post('/api/admin/backups/import', async (c) => {
+    if (c.req.query('confirm') !== 'RESTAURER') throw new HttpError(400, 'Confirmation manquante');
+    if (Number(c.req.header('content-length') ?? 0) > MAX_BACKUP_FILE) throw new HttpError(413, 'Fichier trop volumineux');
+    return c.json({ restored: await restoreFrom(Buffer.from(await c.req.arrayBuffer())) });
+  });
+
+  const storedBackup = (name: string) => {
+    if (!describeBackup({ name, size: 0 })) throw new HttpError(404, 'Sauvegarde introuvable');
+    return backupStore().get(name);
+  };
+
+  app.get('/api/admin/backups/:name', async (c) => download(c.req.param('name'), await storedBackup(c.req.param('name'))));
+
+  app.post('/api/admin/backups/:name/restore', zValidator('json', z.object({ confirm: z.literal('RESTAURER') })), async (c) =>
+    c.json({ restored: await restoreFrom(await storedBackup(c.req.param('name'))) }),
+  );
 
   const adminRegister = async (competition: Competition, body: z.infer<typeof adminRegistrationSchema>) => {
     const [existing] = await db

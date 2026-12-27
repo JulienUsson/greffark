@@ -196,7 +196,7 @@ export async function ianseoEntries(db: Db, competitionId: number): Promise<Ians
 
 export class HttpError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 409 | 413 | 429,
+    public status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 503,
     message: string,
   ) {
     super(message);

@@ -6,6 +6,7 @@ import { deflateSync } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app';
 import { schema, seed, type Db } from './db';
+import { MemoryBackupStore } from './backups';
 import { MemoryMailer } from './mailer';
 
 let db: Db;
@@ -59,6 +60,8 @@ const adminCookie = async () => {
   return res.headers.get('set-cookie')!.split(';')[0]!;
 };
 
+let backups: MemoryBackupStore;
+
 beforeEach(async () => {
   const pg = new PGlite();
   db = drizzle(pg, { schema }) as unknown as Db;
@@ -68,7 +71,8 @@ beforeEach(async () => {
   competitionId = (await db.select().from(schema.competitions))[0]!.id;
   departIds = (await db.select().from(schema.departs)).sort((a, b) => a.position - b.position).map((d) => d.id);
   mailer = new MemoryMailer();
-  app = createApp({ db, mailer, config });
+  backups = new MemoryBackupStore();
+  app = createApp({ db, mailer, config, backups });
 });
 
 describe('inscriptions', () => {
@@ -359,6 +363,50 @@ describe('base des licenciés FFTA', () => {
     const res = await app.request('/api/admin/licensees', { method: 'POST', headers: { Cookie: await adminCookie() }, body: '<html></html>' });
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/Fichier illisible/);
+  });
+});
+
+describe('sauvegardes', () => {
+  it('sauvegarde puis restaure toute la base, compteurs compris', async () => {
+    const cookie = await adminCookie();
+    expect((await register({ licence: '111111A', lastName: 'Avant' })).status).toBe(201);
+    const created = await app.request('/api/admin/backups', { method: 'POST', headers: { Cookie: cookie } });
+    expect(created.status).toBe(201);
+    const { name } = await created.json();
+    expect(name).toMatch(/^greffark-.*-manuel\.json\.gz$/);
+    expect((await register({ licence: '222222B', lastName: 'Apres' })).status).toBe(201);
+    await db.update(schema.competitions).set({ name: 'Renommé' });
+    const restore = (body: unknown) =>
+      app.request(`/api/admin/backups/${name}/restore`, { ...json('POST', body), headers: { 'content-type': 'application/json', Cookie: cookie } });
+    expect((await restore({})).status).toBe(400);
+    const res = await restore({ confirm: 'RESTAURER' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).restored.archers).toBe(1);
+    expect((await db.select().from(schema.archers)).map((a) => a.lastName)).toEqual(['Avant']);
+    expect((await db.select().from(schema.competitions))[0]!.name).not.toBe('Renommé');
+    expect((await register({ licence: '333333C', lastName: 'Ensuite' })).status).toBe(201);
+    const { backups: list } = await (await app.request('/api/admin/backups', { headers: { Cookie: cookie } })).json();
+    expect(list.map((b: { kind: string }) => b.kind).sort()).toEqual(['avant-restauration', 'manuel']);
+  });
+
+  it('exporte un fichier et le réimporte', async () => {
+    const cookie = await adminCookie();
+    expect((await register({ licence: '111111A', lastName: 'Fichier' })).status).toBe(201);
+    const file = await app.request('/api/admin/backups/export', { headers: { Cookie: cookie } });
+    expect(file.headers.get('content-disposition')).toContain('.json.gz');
+    const data = await file.arrayBuffer();
+    await db.delete(schema.archers);
+    const send = (query: string, body: BodyInit) => app.request(`/api/admin/backups/import${query}`, { method: 'POST', body, headers: { Cookie: cookie } });
+    expect((await send('', data)).status).toBe(400);
+    expect((await send('?confirm=RESTAURER', 'pas une sauvegarde')).status).toBe(400);
+    expect((await send('?confirm=RESTAURER', data)).status).toBe(200);
+    expect((await db.select().from(schema.archers)).map((a) => a.lastName)).toEqual(['Fichier']);
+  });
+
+  it('est réservé aux administrateurs et refuse les noms inconnus', async () => {
+    expect((await app.request('/api/admin/backups')).status).toBe(401);
+    const cookie = await adminCookie();
+    expect((await app.request('/api/admin/backups/..%2Fautre', { headers: { Cookie: cookie } })).status).toBe(404);
   });
 });
 
