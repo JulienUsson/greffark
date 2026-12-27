@@ -23,6 +23,7 @@ export const competitions = pgTable('competitions', {
   contactEmail: text('contact_email').notNull().default(''),
   info: text('info').notNull().default(''),
   registrationOpen: boolean('registration_open').notNull().default(false),
+  publicList: boolean('public_list').notNull().default(true),
   priceYouth: integer('price_youth').default(700),
   priceAdult: integer('price_adult').default(1000),
   priceBeginner: integer('price_beginner'),

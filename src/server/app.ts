@@ -77,6 +77,7 @@ const settingsSchema = z
     contactEmail: z.union([z.literal(''), z.email()]),
     info: z.string().trim().max(4000),
     registrationOpen: z.boolean(),
+    publicList: z.boolean().default(true),
     priceYouth: z.number().int().min(0).nullable(),
     priceAdult: z.number().int().min(0).nullable(),
     priceBeginner: z.number().int().min(0).nullable(),
@@ -328,6 +329,42 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
     });
   });
 
+  app.get('/api/competitions/:slug/inscrits', async (c) => {
+    const s = await competitionBySlug(c.req.param('slug'));
+    if (!s.publicList || s.archivedAt) throw new HttpError(404, 'La liste des inscrits de ce concours n’est pas publiée');
+    const list = await db.select().from(departs).where(eq(departs.competitionId, s.id)).orderBy(asc(departs.position));
+    const rows = await db
+      .select({ entry: entries, archer: archers })
+      .from(entries)
+      .innerJoin(archers, eq(entries.archerId, archers.id))
+      .where(and(eq(archers.competitionId, s.id), inArray(entries.status, ['confirmed', 'waiting'])))
+      .orderBy(asc(entries.createdAt));
+    const person = ({ archer: a }: (typeof rows)[number]) => ({
+      lastName: a.lastName,
+      firstName: a.firstName,
+      club: a.club,
+      sex: a.sex,
+      ageCategory: a.ageCategory,
+      weapon: a.weapon,
+      face: faceFor(a.weapon as Weapon, a.ageCategory, a.trispot),
+    });
+    const byName = (a: { lastName: string; firstName: string }, b: { lastName: string; firstName: string }) =>
+      a.lastName.localeCompare(b.lastName, 'fr', { sensitivity: 'base' }) || a.firstName.localeCompare(b.firstName, 'fr', { sensitivity: 'base' });
+    return c.json({
+      departs: list.map((d) => ({
+        id: d.id,
+        label: d.label,
+        day: d.day,
+        capacity: d.buttes * ARCHERS_PER_BUTTE,
+        confirmed: rows
+          .filter((r) => r.entry.departId === d.id && r.entry.status === 'confirmed')
+          .map(person)
+          .sort(byName),
+        waiting: rows.filter((r) => r.entry.departId === d.id && r.entry.status === 'waiting').map(person),
+      })),
+    });
+  });
+
   app.get('/api/competitions/:slug', async (c) => {
     const s = await competitionBySlug(c.req.param('slug'));
     return c.json({
@@ -346,6 +383,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
         contactEmail: s.contactEmail,
         info: s.info,
         registrationOpen: isOpen(s),
+        publicList: s.publicList && !s.archivedAt,
         prices: { youth: s.priceYouth, adult: s.priceAdult, beginner: s.priceBeginner },
         organizer: s.organizer,
         coordinates: s.coordinates,

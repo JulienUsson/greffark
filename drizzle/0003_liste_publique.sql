@@ -1,0 +1,1 @@
+ALTER TABLE "competitions" ADD COLUMN "public_list" boolean DEFAULT true NOT NULL;

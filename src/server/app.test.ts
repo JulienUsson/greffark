@@ -360,6 +360,28 @@ describe('base des licenciés FFTA', () => {
   });
 });
 
+describe('liste publique des inscrits', () => {
+  it('publie nom, club, catégorie et arme par départ, sans coordonnées', async () => {
+    await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
+    for (const [i, lastName] of ['Zola', 'Abel', 'Martin', 'Durand', 'Petit'].entries()) {
+      expect((await register({ licence: `90000${i}A`, lastName, club: 'Club A', departIds: [departIds[0]] })).status).toBe(201);
+    }
+    const res = await app.request(`${C}/inscrits`);
+    expect(res.status).toBe(200);
+    const { departs } = await res.json();
+    expect(departs[0].confirmed.map((a: { lastName: string }) => a.lastName)).toEqual(['Abel', 'Durand', 'Martin', 'Zola']);
+    expect(departs[0].waiting.map((a: { lastName: string }) => a.lastName)).toEqual(['Petit']);
+    expect(Object.keys(departs[0].confirmed[0]).sort()).toEqual(['ageCategory', 'club', 'face', 'firstName', 'lastName', 'sex', 'weapon']);
+    expect(departs[0].capacity).toBe(4);
+  });
+
+  it('ne publie rien quand le club le désactive', async () => {
+    await db.update(schema.competitions).set({ publicList: false });
+    expect((await app.request(`${C}/inscrits`)).status).toBe(404);
+    expect((await (await app.request(C)).json()).settings.publicList).toBe(false);
+  });
+});
+
 describe('plusieurs concours', () => {
   const create = async (cookie: string, body: Record<string, unknown>) => app.request('/api/admin/competitions', json('POST', body, cookie));
 
