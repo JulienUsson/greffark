@@ -233,6 +233,51 @@ describe('ajout manuel', () => {
   });
 });
 
+describe('commentaires', () => {
+  it('garde un commentaire visible seulement dans l’administration', async () => {
+    const cookie = await adminCookie();
+    const added = await app.request(
+      `${A()}/registrations`,
+      json('POST', { ...registration({ licence: '222333D' }), consent: undefined, note: 'Paiement reçu' }, cookie),
+    );
+    expect(added.status).toBe(201);
+    const overview = async () => (await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json()).entries[0].archer;
+    const archer = await overview();
+    expect(archer.note).toBe('Paiement reçu');
+
+    const again = await app.request(
+      `${A()}/registrations`,
+      json('POST', { ...registration({ licence: '222333D' }), consent: undefined, departIds: [departIds[1]], note: 'Arrive à 14 h' }, cookie),
+    );
+    expect(again.status).toBe(200);
+    expect((await overview()).note).toBe('Paiement reçu\nArrive à 14 h');
+
+    const put = (body: unknown, c = cookie) => app.request(`/api/admin/archers/${archer.id}/note`, json('PUT', body, c));
+    expect((await app.request(`/api/admin/archers/${archer.id}/note`, json('PUT', { note: 'x' }))).status).toBe(401);
+    const saved = await put({ note: '  Besoin d’une chaise  ' });
+    expect(saved.status).toBe(200);
+    expect((await overview()).note).toBe('Besoin d’une chaise');
+    expect((await app.request('/api/admin/archers/pas-un-uuid/note', json('PUT', { note: 'x' }, cookie))).status).toBe(404);
+
+    const csv = await (await app.request(`${A()}/export/csv`, { headers: { Cookie: cookie } })).text();
+    expect(csv).toContain('"Commentaire"');
+    expect(csv).toContain('"Besoin d’une chaise"');
+
+    const [row] = await db.select().from(schema.archers).where(eq(schema.archers.id, archer.id));
+    const mine = await (await app.request(`/api/registrations/${row!.token}`)).json();
+    expect(JSON.stringify(mine)).not.toContain('chaise');
+    const list = await (await app.request(`${C}/inscrits`)).text();
+    expect(list).not.toContain('chaise');
+  });
+
+  it('ignore un commentaire envoyé par le formulaire public', async () => {
+    const res = await register({ licence: '444555E', note: 'Je suis admin' });
+    expect(res.status).toBe(201);
+    const [row] = await db.select().from(schema.archers).where(eq(schema.archers.licence, '444555E'));
+    expect(row!.note).toBe('');
+  });
+});
+
 describe('administration', () => {
   it('protège les routes par mot de passe', async () => {
     expect((await app.request(`${A()}/overview`)).status).toBe(401);

@@ -29,6 +29,13 @@
       "when": 1798379613429,
       "tag": "0003_liste_publique",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798402597869,
+      "tag": "0004_commentaires",
+      "breakpoints": true
     }
   ]
 }

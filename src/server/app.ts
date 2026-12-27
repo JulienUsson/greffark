@@ -143,6 +143,7 @@ const adminRegistrationSchema = z
     trispot: z.boolean().default(false),
     email: z.union([z.email().max(200), z.literal('')]).default(''),
     phone: z.string().trim().max(30).default(''),
+    note: z.string().trim().max(1000).default(''),
     departIds: z.array(z.number().int()).min(1, 'aucun départ coché').max(10),
     force: z.boolean().default(false),
     sendEmail: z.boolean().default(false),
@@ -307,6 +308,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         trispot: body.trispot && trispotAllowed(body.weapon as Weapon, body.ageCategory),
         email: body.email.toLowerCase(),
         phone: body.phone,
+        note: 'note' in body ? body.note : '',
       })
       .returning();
     return created!;
@@ -636,6 +638,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
           face: archerFace(archer),
           email: archer.email,
           phone: archer.phone,
+          note: archer.note,
           licenceCheck: known ? checkLicence(archer, known.get(archer.licence), season(competition)) : null,
         },
       })),
@@ -754,12 +757,28 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       .where(and(eq(archers.competitionId, competition.id), eq(archers.licence, normalizeLicence(body.licence))));
     const archer = await db.transaction(async (tx) => {
       const target = existing ?? (await createArcher(tx, competition, body));
+      if (existing && body.note)
+        await tx
+          .update(archers)
+          .set({ note: existing.note ? `${existing.note}\n${body.note}` : body.note })
+          .where(eq(archers.id, existing.id));
       for (const departId of [...new Set(body.departIds)]) await addEntry(tx, target, departId, { force: body.force });
       return target;
     });
     if (body.sendEmail) await send([confirmationMail(competition, archer, await archerEntries(archer.id), config.publicUrl)]);
     return { existing: Boolean(existing), archer: await publicArcher(archer) };
   };
+
+  app.put('/api/admin/archers/:id/note', zValidator('json', z.object({ note: z.string().trim().max(1000) })), async (c) => {
+    const id = c.req.param('id');
+    if (!z.uuid().safeParse(id).success) throw new HttpError(404, 'Archer introuvable');
+    const [archer] = await db.select().from(archers).where(eq(archers.id, id));
+    if (!archer) throw new HttpError(404, 'Archer introuvable');
+    await editable(archer.competitionId);
+    const { note } = c.req.valid('json');
+    await db.update(archers).set({ note }).where(eq(archers.id, archer.id));
+    return c.json({ note });
+  });
 
   app.post('/api/admin/competitions/:id/registrations', zValidator('json', adminRegistrationSchema), async (c) => {
     const result = await adminRegister(await editable(Number(c.req.param('id'))), c.req.valid('json'));
@@ -912,7 +931,22 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       .where(and(eq(archers.competitionId, competition.id), ne(entries.status, 'cancelled')))
       .orderBy(asc(departs.position), asc(archers.lastName));
     const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const header = ['Départ', 'Statut', 'Licence', 'Nom', 'Prénom', 'Sexe', 'Club', 'Arme', 'Catégorie', 'Blason', 'Email', 'Téléphone', 'Inscrit le'];
+    const header = [
+      'Départ',
+      'Statut',
+      'Licence',
+      'Nom',
+      'Prénom',
+      'Sexe',
+      'Club',
+      'Arme',
+      'Catégorie',
+      'Blason',
+      'Email',
+      'Téléphone',
+      'Commentaire',
+      'Inscrit le',
+    ];
     const lines = rows.map(({ entry, archer, depart }) =>
       [
         depart.label,
@@ -927,6 +961,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         archerFace(archer),
         archer.email,
         archer.phone,
+        archer.note,
         entry.createdAt.toISOString(),
       ]
         .map(cell)

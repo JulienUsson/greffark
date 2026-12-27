@@ -95,6 +95,7 @@ export const archers = pgTable(
   trispot: boolean('trispot').notNull().default(false),
   email: text('email').notNull(),
   phone: text('phone').notNull().default(''),
+  note: text('note').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.competitionId, t.licence)],
