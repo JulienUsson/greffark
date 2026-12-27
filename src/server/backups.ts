@@ -114,7 +114,7 @@ export async function dumpDatabase(db: Db): Promise<Buffer> {
 export async function restoreDatabase(db: Db, data: Buffer): Promise<Record<string, number>> {
   let backup: { format?: string; tables?: Record<string, Record<string, unknown>[]> };
   try {
-    backup = JSON.parse(gunzipSync(data).toString('utf8'));
+    backup = JSON.parse(gunzipSync(data, { maxOutputLength: 512 * 1024 * 1024 }).toString('utf8'));
   } catch {
     throw new Error("Ce fichier n'est pas une sauvegarde Greffark");
   }

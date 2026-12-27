@@ -270,6 +270,14 @@ Administration ⇒ le concours ⇒ Exports ⇒ « Archiver le concours » : il p
 
 Pour le concours suivant : Administration ⇒ « Nouveau concours », en reprenant les paramètres du précédent (lieu, tarifs, mandat, départs et horaires, logos). Les dates, la date limite et les jours des départs sont à renseigner. Pensez aussi à supprimer les ressources Azure (voir plus haut).
 
+## Sécurité
+
+- Administration : session signée valable 12 h, requêtes d'écriture refusées si elles ne viennent pas de Greffark lui-même (en-têtes `Origin` / `Sec-Fetch-Site`), taille des envois limitée (2 Mo, 64 Mo pour la base FFTA, 128 Mo pour une sauvegarde).
+- Formulaire public : 20 inscriptions par heure et par connexion, 5 demandes de renvoi de lien par 10 minutes et au plus 3 emails par heure vers un même archer, 20 recherches de licence par 10 minutes. Une licence présente dans la base FFTA doit correspondre au nom saisi.
+- En-têtes de sécurité sur toutes les pages (CSP, HSTS, `frame-ancestors 'none'`, `nosniff`) ; les images envoyées par les organisateurs (SVG compris) sont servies dans un bac à sable sans script.
+- Export CSV : les cellules commençant par `=`, `+`, `-` ou `@` sont neutralisées pour qu'un tableur ne les exécute pas.
+- Le conteneur tourne avec l'utilisateur `node`, sans droits root.
+
 ## Licence
 
 MIT

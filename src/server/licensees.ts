@@ -8,9 +8,9 @@ const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 function decode(data: Buffer): string {
   for (const inflate of [inflateSync, gunzipSync]) {
     try {
-      return inflate(data).toString('utf8');
-    } catch {
-      continue;
+      return inflate(data, { maxOutputLength: 512 * 1024 * 1024 }).toString('utf8');
+    } catch (err) {
+      if (err instanceof RangeError) throw new HttpError(413, 'Fichier décompressé trop volumineux');
     }
   }
   return data.toString('utf8');

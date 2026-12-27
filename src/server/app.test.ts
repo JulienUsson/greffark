@@ -907,3 +907,77 @@ describe('rappel avant le concours', () => {
     expect(await sendReminders(db, send, config.publicUrl, new Date('2027-01-08T10:00:00Z'))).toBe(0);
   });
 });
+
+describe('sécurité', () => {
+  it('refuse les requêtes d’administration venant d’un autre site', async () => {
+    const cookie = await adminCookie();
+    const evil = await app.request('/api/admin/backups/import?confirm=RESTAURER', {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'text/plain', Origin: 'https://evil.usson.dev', 'Sec-Fetch-Site': 'same-site' },
+      body: 'x',
+    });
+    expect(evil.status).toBe(403);
+    const sameSite = await app.request(`${A()}/assets`, {
+      ...json('POST', { kind: 'partner', mime: 'image/png', data: 'aGVsbG8=' }, cookie),
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Sec-Fetch-Site': 'same-site' },
+    });
+    expect(sameSite.status).toBe(403);
+    const ours = await app.request(`${A()}/assets`, {
+      ...json('POST', { kind: 'partner', mime: 'image/png', data: 'aGVsbG8=' }, cookie),
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: 'https://inscriptions.example.org', 'Sec-Fetch-Site': 'same-origin' },
+    });
+    expect(ours.status).toBe(201);
+  });
+
+  it('sert les images SVG dans un bac à sable et ajoute les en-têtes de sécurité', async () => {
+    const cookie = await adminCookie();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const { id } = await (
+      await app.request(`${A()}/assets`, json('POST', { kind: 'partner', mime: 'image/svg+xml', data: Buffer.from(svg).toString('base64') }, cookie))
+    ).json();
+    const res = await app.request(`/api/assets/${id}`);
+    expect(res.headers.get('content-security-policy')).toContain('sandbox');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    const page = await app.request(C);
+    expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(page.headers.get('strict-transport-security')).toContain('max-age');
+    expect((await app.request('/api/assets/abc')).status).toBe(404);
+    expect((await app.request(`${A().replace(/\d+$/, '1e3')}/overview`, { headers: { Cookie: cookie } })).status).toBe(404);
+    expect((await app.request('/api/admin/entries/pas-un-uuid/cancel', json('POST', { licence: 'x', notify: false }, cookie))).status).toBe(404);
+  });
+
+  it('limite les inscriptions et les renvois de lien par connexion', async () => {
+    const from = (ip: string, body: unknown) => ({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+      body: JSON.stringify(body),
+    });
+    for (let i = 0; i < 20; i++) expect((await app.request(`${C}/registrations`, from('203.0.113.7', publicBody()))).status).toBe(201);
+    expect((await app.request(`${C}/registrations`, from('203.0.113.7', publicBody()))).status).toBe(429);
+    expect((await app.request(`${C}/registrations`, from('203.0.113.8', publicBody()))).status).toBe(201);
+    const licence = (await db.select().from(schema.archers))[0]!.licence;
+    mailer.sent = [];
+    for (let i = 0; i < 5; i++) expect((await app.request(`${C}/registrations/resend`, from(`198.51.100.${i}`, { licence }))).status).toBe(200);
+    expect(mailer.sent).toHaveLength(3);
+    for (let i = 0; i < 4; i++) await app.request(`${C}/registrations/resend`, from('198.51.100.50', { licence: '000000X' }));
+    expect((await app.request(`${C}/registrations/resend`, from('198.51.100.50', { licence: '000000X' }))).status).toBe(200);
+    expect((await app.request(`${C}/registrations/resend`, from('198.51.100.50', { licence: '000000X' }))).status).toBe(429);
+  });
+
+  it('refuse une licence FFTA connue associée à un autre nom', async () => {
+    await db
+      .insert(schema.licensees)
+      .values({ licence: '765432B', lastName: 'MARTIN', firstName: 'Léa', sex: 'F', birthYear: 2008, club: 'Arc Club', status: 0 });
+    const res = await register({ licence: '765432B', lastName: 'Dupont' });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('ne correspond pas');
+    expect((await register({ licence: '765 432b', lastName: 'Martin', firstName: 'Léa', sex: 'F' })).status).toBe(201);
+  });
+
+  it('neutralise les formules dans l’export CSV', async () => {
+    await register({ lastName: '=HYPERLINK("https://evil")', phone: '+33612345678' });
+    const csv = await (await app.request(`${A()}/export/csv`, { headers: { Cookie: await adminCookie() } })).text();
+    expect(csv).toContain(`"'=HYPERLINK(""https://evil"")`);
+    expect(csv).not.toMatch(/(^|;)"=/m);
+  });
+});

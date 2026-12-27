@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { zValidator as baseValidator } from '@hono/zod-validator';
 import { and, asc, count, desc, eq, inArray, isNull, like, ne } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
@@ -163,32 +165,94 @@ const adminRegistrationSchema = z
 
 const isOpen = (c: Competition) => !c.archivedAt && c.registrationOpen && !deadlinePassed(c.registrationDeadline);
 const season = (c: Competition | undefined) => seasonYear(c?.registrationDeadline ?? parisToday());
-const LOOKUP_WINDOW = 10 * 60 * 1000;
-const LOOKUP_LIMIT = 20;
 const MAX_FFTA_FILE = 64 * 1024 * 1024;
 const MAX_BACKUP_FILE = 128 * 1024 * 1024;
+const MAX_JSON_BODY = 2 * 1024 * 1024;
+const MINUTE = 60 * 1000;
+
+function rateLimiter(limit: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (key: string) => {
+    const now = Date.now();
+    if (hits.size > 10_000) for (const [k, times] of hits) if (times.every((t) => now - t >= windowMs)) hits.delete(k);
+    const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (recent.length >= limit) {
+      hits.set(key, recent);
+      return false;
+    }
+    hits.set(key, [...recent, now]);
+    return true;
+  };
+}
+
+const clientKey = (c: Context) => c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'local';
+
+const idParam = (c: Context, name: string) => {
+  const raw = c.req.param(name) ?? '';
+  const id = Number(raw);
+  if (!/^\d{1,9}$/.test(raw) || !Number.isSafeInteger(id)) throw new HttpError(404, 'Introuvable');
+  return id;
+};
+
+const ADMIN_UPLOADS: Record<string, number> = { '/api/admin/licensees': MAX_FFTA_FILE, '/api/admin/backups/import': MAX_BACKUP_FILE };
+
+const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
 
 export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mailer; config: AppConfig; backups?: BackupStore }) {
   const app = new Hono();
-  const lookups = new Map<string, number[]>();
-  const allowLookup = (key: string) => {
-    const now = Date.now();
-    const recent = (lookups.get(key) ?? []).filter((t) => now - t < LOOKUP_WINDOW);
-    if (lookups.size > 10_000) lookups.clear();
-    if (recent.length >= LOOKUP_LIMIT) {
-      lookups.set(key, recent);
-      return false;
+  const allowLookup = rateLimiter(20, 10 * MINUTE);
+  const allowRegistration = rateLimiter(20, 60 * MINUTE);
+  const allowResend = rateLimiter(5, 10 * MINUTE);
+  const allowResendTo = rateLimiter(3, 60 * MINUTE);
+  const publicOrigin = new URL(config.publicUrl).origin;
+
+  app.use('/api/assets/*', async (c, next) => {
+    await next();
+    c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  });
+
+  app.use(
+    '*',
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        fontSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'", 'https://data.geopf.fr'],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        objectSrc: ["'none'"],
+      },
+      strictTransportSecurity: publicOrigin.startsWith('https://') ? 'max-age=31536000' : false,
+      crossOriginEmbedderPolicy: false,
+      referrerPolicy: 'strict-origin-when-cross-origin',
+    }),
+  );
+
+  app.use('/api/*', async (c, next) => {
+    const max = ADMIN_UPLOADS[c.req.path] ?? MAX_JSON_BODY;
+    return bodyLimit({ maxSize: max, onError: () => c.json({ error: 'Fichier ou requête trop volumineux' }, 413) })(c, next);
+  });
+
+  app.use('/api/admin/*', async (c, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+      const origin = c.req.header('origin');
+      const site = c.req.header('sec-fetch-site');
+      if ((origin && origin !== publicOrigin) || (site && site !== 'same-origin' && site !== 'none'))
+        throw new HttpError(403, 'Requête refusée : elle ne vient pas de Greffark');
     }
-    lookups.set(key, [...recent, now]);
-    return true;
-  };
+    await next();
+  });
 
   const send = async (mails: Mail[]) => {
     for (const mail of mails.filter((m) => m.to)) {
       try {
         await mailer.send(mail);
       } catch (err) {
-        console.error(`Envoi de l'email à ${mail.to} impossible`, err);
+        console.error(`Envoi de l'email « ${mail.subject} » impossible`, err);
       }
     }
   };
@@ -458,7 +522,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const [asset] = await db
       .select()
       .from(assets)
-      .where(eq(assets.id, Number(c.req.param('id'))));
+      .where(eq(assets.id, idParam(c, 'id')));
     if (!asset) throw new HttpError(404, 'Image introuvable');
     c.header('Content-Type', asset.mime);
     c.header('Cache-Control', 'public, max-age=3600');
@@ -468,6 +532,8 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   app.post('/api/competitions/:slug/registrations', zValidator('json', registrationSchema), async (c) => {
     const body = c.req.valid('json');
     if (body.website) return c.json({ error: 'Requête refusée' }, 400);
+    if (!allowRegistration(clientKey(c)))
+      throw new HttpError(429, "Trop d'inscriptions depuis cette connexion, réessayez dans une heure ou contactez l'organisateur");
     const competition = await competitionBySlug(c.req.param('slug'));
     if (!isOpen(competition)) throw new HttpError(403, 'Les inscriptions sont fermées');
     const allowed = allowedCategories(competition.excludedCategories);
@@ -477,6 +543,15 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       faceFor(a.weapon as Weapon, a.ageCategory, a.trispot && trispotAllowed(a.weapon as Weapon, a.ageCategory));
     }
     const licences = body.archers.map((a) => normalizeLicence(a.licence));
+    const known = await db.select().from(licensees).where(inArray(licensees.licence, licences));
+    for (const a of body.archers) {
+      const licensee = known.find((l) => l.licence === normalizeLicence(a.licence));
+      if (licensee && !sameName(a.lastName, licensee.lastName))
+        throw new HttpError(
+          400,
+          `${who(a)}la licence ${licensee.licence} ne correspond pas à ce nom dans la base FFTA. Vérifiez le numéro, ou contactez l'organisateur.`,
+        );
+    }
     const already = await db
       .select({ licence: archers.licence })
       .from(archers)
@@ -531,12 +606,13 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.post('/api/competitions/:slug/registrations/resend', zValidator('json', z.object({ licence: z.string().trim().min(4).max(12) })), async (c) => {
+    if (!allowResend(clientKey(c))) throw new HttpError(429, 'Trop de demandes, réessayez dans quelques minutes');
     const competition = await competitionBySlug(c.req.param('slug'));
     const [archer] = await db
       .select()
       .from(archers)
       .where(and(eq(archers.competitionId, competition.id), eq(archers.licence, normalizeLicence(c.req.valid('json').licence))));
-    if (archer) await send([linkMail(competition, archer, config.publicUrl)]);
+    if (archer && allowResendTo(archer.id)) await send([linkMail(competition, archer, config.publicUrl)]);
     return c.json({ ok: true });
   });
 
@@ -547,9 +623,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       z.object({ licence: z.string().trim().min(4).max(12), lastName: z.string().trim().min(1).max(80), competition: z.string().max(60).optional() }),
     ),
     async (c) => {
-      const forwarded = c.req.header('x-forwarded-for')?.split(',').pop()?.trim();
-      if (!allowLookup(forwarded || 'local'))
-        throw new HttpError(429, 'Trop de recherches, réessayez dans quelques minutes ou remplissez le formulaire à la main');
+      if (!allowLookup(clientKey(c))) throw new HttpError(429, 'Trop de recherches, réessayez dans quelques minutes ou remplissez le formulaire à la main');
       const body = c.req.valid('json');
       const [licensee] = await db
         .select()
@@ -577,7 +651,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const competition = await competitionById(archer.competitionId);
     if (!isOpen(competition)) throw new HttpError(403, 'Les inscriptions sont fermées');
     const before = await archerEntries(archer.id);
-    const entry = await db.transaction((tx) => addEntry(tx, archer, Number(c.req.param('departId'))));
+    const entry = await db.transaction((tx) => addEntry(tx, archer, idParam(c, 'departId')));
     const list = await archerEntries(archer.id);
     await send([confirmationMail(competition, archer, list, config.publicUrl)]);
     const previous = before.find((x) => x.entry.id === entry.id);
@@ -592,7 +666,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const [entry] = await db
       .select()
       .from(entries)
-      .where(and(eq(entries.archerId, archer.id), eq(entries.departId, Number(c.req.param('departId')))));
+      .where(and(eq(entries.archerId, archer.id), eq(entries.departId, idParam(c, 'departId'))));
     if (!entry) throw new HttpError(404, 'Inscription introuvable pour ce départ');
     const wasActive = entry.status !== 'cancelled';
     const promoted = await db.transaction((tx) => cancelEntry(tx, entry));
@@ -662,7 +736,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   );
 
   app.get('/api/admin/competitions/:id/overview', async (c) => {
-    const competition = await competitionById(Number(c.req.param('id')));
+    const competition = await competitionById(idParam(c, 'id'));
     const rows = await db
       .select({ entry: entries, archer: archers })
       .from(entries)
@@ -709,7 +783,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.put('/api/admin/competitions/:id', zValidator('json', settingsSchema), async (c) => {
-    const competition = await editable(Number(c.req.param('id')));
+    const competition = await editable(idParam(c, 'id'));
     const body = c.req.valid('json');
     if ((await uniqueSlug(body.slug, competition.id)) !== body.slug) throw new HttpError(409, 'Cette adresse est déjà utilisée par un autre concours');
     await db.update(competitions).set(body).where(eq(competitions.id, competition.id));
@@ -717,7 +791,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.post('/api/admin/competitions/:id/archive', zValidator('json', z.object({ confirm: z.literal('ARCHIVER') })), async (c) => {
-    const competition = await editable(Number(c.req.param('id')));
+    const competition = await editable(idParam(c, 'id'));
     const list = await db.select().from(departs).where(eq(departs.competitionId, competition.id)).orderBy(asc(departs.position));
     const people = await db.select().from(archers).where(eq(archers.competitionId, competition.id));
     const all =
@@ -747,7 +821,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.delete('/api/admin/competitions/:id', zValidator('json', z.object({ confirm: z.literal('SUPPRIMER') })), async (c) => {
-    const competition = await competitionById(Number(c.req.param('id')));
+    const competition = await competitionById(idParam(c, 'id'));
     await db.delete(competitions).where(eq(competitions.id, competition.id));
     return c.json({ ok: true });
   });
@@ -758,8 +832,6 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.post('/api/admin/licensees', async (c) => {
-    const size = Number(c.req.header('content-length') ?? 0);
-    if (size > MAX_FFTA_FILE) throw new HttpError(413, 'Fichier trop volumineux');
     const rows = parseFftaFile(Buffer.from(await c.req.arrayBuffer()));
     const importedAt = new Date();
     await db.transaction(async (tx) => {
@@ -798,7 +870,6 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
 
   app.post('/api/admin/backups/import', async (c) => {
     if (c.req.query('confirm') !== 'RESTAURER') throw new HttpError(400, 'Confirmation manquante');
-    if (Number(c.req.header('content-length') ?? 0) > MAX_BACKUP_FILE) throw new HttpError(413, 'Fichier trop volumineux');
     return c.json({ restored: await restoreFrom(Buffer.from(await c.req.arrayBuffer())) });
   });
 
@@ -844,7 +915,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.post('/api/admin/competitions/:id/registrations', zValidator('json', adminRegistrationSchema), async (c) => {
-    const result = await adminRegister(await editable(Number(c.req.param('id'))), c.req.valid('json'));
+    const result = await adminRegister(await editable(idParam(c, 'id')), c.req.valid('json'));
     return c.json(result, result.existing ? 200 : 201);
   });
 
@@ -852,7 +923,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     '/api/admin/competitions/:id/registrations/batch',
     zValidator('json', z.object({ rows: z.array(z.record(z.string(), z.unknown())).min(1).max(500) })),
     async (c) => {
-      const competition = await editable(Number(c.req.param('id')));
+      const competition = await editable(idParam(c, 'id'));
       const results = [];
       for (const row of c.req.valid('json').rows) {
         const parsed = adminRegistrationSchema.safeParse(row);
@@ -909,7 +980,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   );
 
   app.post('/api/admin/competitions/:id/assets', zValidator('json', assetSchema), async (c) => {
-    const competition = await editable(Number(c.req.param('id')));
+    const competition = await editable(idParam(c, 'id'));
     const [created] = await db
       .insert(assets)
       .values({ ...c.req.valid('json'), competitionId: competition.id, position: Date.now() % 1_000_000_000 })
@@ -918,12 +989,12 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.delete('/api/admin/assets/:id', async (c) => {
-    await db.delete(assets).where(eq(assets.id, Number(c.req.param('id'))));
+    await db.delete(assets).where(eq(assets.id, idParam(c, 'id')));
     return c.json({ ok: true });
   });
 
   app.post('/api/admin/competitions/:id/departs', zValidator('json', departSchema), async (c) => {
-    const competition = await editable(Number(c.req.param('id')));
+    const competition = await editable(idParam(c, 'id'));
     const [created] = await db
       .insert(departs)
       .values({ ...c.req.valid('json'), competitionId: competition.id })
@@ -932,7 +1003,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.put('/api/admin/departs/:id', zValidator('json', departSchema), async (c) => {
-    const id = Number(c.req.param('id'));
+    const id = idParam(c, 'id');
     const promoted = await db.transaction(async (tx) => {
       await tx.update(departs).set(c.req.valid('json')).where(eq(departs.id, id));
       return promoteWaiting(tx, id);
@@ -942,7 +1013,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.delete('/api/admin/departs/:id', async (c) => {
-    const id = Number(c.req.param('id'));
+    const id = idParam(c, 'id');
     const [used] = await db
       .select()
       .from(entries)
@@ -958,7 +1029,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       .select({ entry: entries, archer: archers })
       .from(entries)
       .innerJoin(archers, eq(entries.archerId, archers.id))
-      .where(eq(entries.id, c.req.param('id')));
+      .where(eq(entries.id, z.uuid().safeParse(c.req.param('id')).success ? c.req.param('id') : '00000000-0000-0000-0000-000000000000'));
     if (!row) throw new HttpError(404, 'Inscription introuvable');
     if (normalizeLicence(body.licence) !== normalizeLicence(row.archer.licence))
       throw new HttpError(400, 'Le numéro de licence ne correspond pas à cet archer');
@@ -969,11 +1040,11 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.get('/api/admin/plan/:departId', async (c) => {
-    return c.json(await departPlan(db, Number(c.req.param('departId'))));
+    return c.json(await departPlan(db, idParam(c, 'departId')));
   });
 
   app.get('/api/admin/competitions/:id/export/ianseo', async (c) => {
-    const competition = await competitionById(Number(c.req.param('id')));
+    const competition = await competitionById(idParam(c, 'id'));
     c.header('Content-Type', 'text/plain; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="ianseo-${competition.slug}.txt"`);
     const sessions = (await db.select().from(departs).where(eq(departs.competitionId, competition.id)).orderBy(asc(departs.position))).map((d) => ({
@@ -985,7 +1056,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   });
 
   app.get('/api/admin/competitions/:id/export/csv', async (c) => {
-    const competition = await competitionById(Number(c.req.param('id')));
+    const competition = await competitionById(idParam(c, 'id'));
     const rows = await db
       .select({ entry: entries, archer: archers, depart: departs })
       .from(entries)
@@ -993,7 +1064,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       .innerJoin(departs, eq(entries.departId, departs.id))
       .where(and(eq(archers.competitionId, competition.id), ne(entries.status, 'cancelled')))
       .orderBy(asc(departs.position), asc(archers.lastName));
-    const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const cell = csvCell;
     const header = [
       'Départ',
       'Statut',
