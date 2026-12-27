@@ -29,6 +29,7 @@ type ArcherForm = {
   trispot: boolean;
   departIds: number[];
   lookedUp: string;
+  filled: boolean;
   lookup?: { kind: 'success' | 'warn'; text: string };
 };
 
@@ -46,6 +47,7 @@ const emptyArcher = (club = ''): ArcherForm => ({
   trispot: false,
   departIds: [],
   lookedUp: '',
+  filled: false,
 });
 
 const archerFace = (a: ArcherForm) => {
@@ -115,6 +117,7 @@ export function Register() {
         firstName: found.firstName || current.firstName,
         sex: found.sex,
         club: found.club || current.club,
+        filled: true,
         ageCategory:
           found.ageCategory !== null &&
           allowed.some((c) => c.code === found.ageCategory) &&
@@ -122,14 +125,12 @@ export function Register() {
             ? found.ageCategory
             : current.ageCategory,
         lookup: found.canParticipate
-          ? {
-              kind: 'success',
-              text: `Licence trouvée : nom, prénom, sexe et club complétés${label ? `, catégorie FFTA ${label}` : ''}. Vérifiez avant d'envoyer.`,
-            }
+          ? { kind: 'success', text: `Licence trouvée : nom, prénom, sexe et club complétés depuis la base FFTA${label ? `, catégorie ${label}` : ''}.` }
           : { kind: 'warn', text: 'Licence trouvée, mais la FFTA ne la signale pas comme valide pour concourir : vérifiez-la auprès du club.' },
       }));
     } catch (err) {
       update(a.key, {
+        filled: false,
         lookup: {
           kind: 'warn',
           text:
@@ -153,7 +154,7 @@ export function Register() {
         method: 'POST',
         body: {
           ...contact,
-          archers: archers.map(({ key: _k, lookedUp: _l, lookup: _lu, ...a }) => ({
+          archers: archers.map(({ key: _k, lookedUp: _l, lookup: _lu, filled: _f, ...a }) => ({
             ...a,
             trispot: a.trispot && !!a.weapon && !!a.ageCategory && trispotAllowed(a.weapon, a.ageCategory),
           })),
@@ -334,46 +335,59 @@ function ArcherCard({
             type="text"
             required
             value={a.licence}
-            onChange={(e) => onChange({ licence: e.target.value })}
+            onChange={(e) => onChange({ licence: e.target.value, ...(a.filled ? { filled: false, lookup: undefined } : {}) })}
             onBlur={onLookup}
             placeholder="ex : 123456A"
             autoComplete="off"
           />
-          {settings.licenceLookup && <span className="hint">Avec la licence et le nom, le reste se complète depuis la base FFTA.</span>}
-        </label>
-        <label className="field">
-          <span>Club</span>
-          <input type="text" required value={a.club} onChange={(e) => onChange({ club: e.target.value })} />
         </label>
         <label className="field">
           <span>Nom</span>
           <input
             type="text"
             required
+            disabled={a.filled}
             value={a.lastName}
             onChange={(e) => onChange({ lastName: e.target.value })}
             onBlur={onLookup}
             autoComplete={index === 0 ? 'family-name' : 'off'}
           />
         </label>
+        {settings.licenceLookup && !a.filled && !a.lookup && (
+          <span className="hint span-2">Commencez par la licence et le nom : prénom, sexe, club et catégorie se complètent depuis la base FFTA.</span>
+        )}
         <label className="field">
           <span>Prénom</span>
           <input
             type="text"
             required
+            disabled={a.filled}
             value={a.firstName}
             onChange={(e) => onChange({ firstName: e.target.value })}
             autoComplete={index === 0 ? 'given-name' : 'off'}
           />
         </label>
+        <label className="field">
+          <span>Club</span>
+          <input type="text" required disabled={a.filled} value={a.club} onChange={(e) => onChange({ club: e.target.value })} />
+        </label>
       </div>
-      {a.lookup && <div className={`alert ${a.lookup.kind}`}>{a.lookup.text}</div>}
+      {a.lookup && (
+        <div className={`alert ${a.lookup.kind} lookup-alert`}>
+          <span>{a.lookup.text}</span>
+          {a.filled && (
+            <button type="button" className="secondary small" onClick={() => onChange({ filled: false })}>
+              Corriger
+            </button>
+          )}
+        </div>
+      )}
       <fieldset>
         <legend>Sexe</legend>
         <div className="choices">
           {(['F', 'H'] as const).map((s) => (
             <label key={s} className="choice">
-              <input type="radio" name={name('sex')} required checked={a.sex === s} onChange={() => onChange({ sex: s })} />
+              <input type="radio" name={name('sex')} required disabled={a.filled} checked={a.sex === s} onChange={() => onChange({ sex: s })} />
               {s === 'F' ? 'Femme' : 'Homme'}
             </label>
           ))}
