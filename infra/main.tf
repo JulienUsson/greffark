@@ -157,6 +157,7 @@ resource "azurerm_container_app" "greffark" {
   resource_group_name          = local.rg
   container_app_environment_id = azurerm_container_app_environment.main.id
   revision_mode                = "Single"
+  depends_on                   = [azurerm_postgresql_flexible_server_database.greffark, azurerm_postgresql_flexible_server_firewall_rule.azure_services]
 
   secret {
     name  = "db-url"
