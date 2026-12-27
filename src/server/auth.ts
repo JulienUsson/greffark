@@ -21,6 +21,7 @@ export type AuthConfig = {
 const ADMIN_COOKIE = 'greffark_admin';
 const OIDC_COOKIE = 'greffark_oidc';
 const PASSWORD_USER = 'mot de passe';
+const SESSION_SECONDS = 60 * 60 * 12;
 const PUBLIC_PATHS = ['/api/admin/session', '/api/admin/login', '/api/admin/logout', '/api/admin/oidc/login', '/api/admin/oidc/callback'];
 
 function sameSecret(a: string, b: string): boolean {
@@ -49,11 +50,25 @@ export function adminAuth(config: AuthConfig): { routes: Hono; requireAdmin: Mid
   };
 
   const startSession = (c: Context, user: string) =>
-    setSignedCookie(c, ADMIN_COOKIE, user, config.sessionSecret, { httpOnly: true, sameSite: 'Lax', secure, path: '/', maxAge: 60 * 60 * 12 });
+    setSignedCookie(c, ADMIN_COOKIE, JSON.stringify({ user, iat: Math.floor(Date.now() / 1000) }), config.sessionSecret, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure,
+      path: '/',
+      maxAge: SESSION_SECONDS,
+    });
 
   const currentUser = async (c: Context): Promise<string | undefined> => {
-    const user = await getSignedCookie(c, config.sessionSecret, ADMIN_COOKIE);
-    if (!user) return undefined;
+    const raw = await getSignedCookie(c, config.sessionSecret, ADMIN_COOKIE);
+    if (!raw) return undefined;
+    let session: { user?: unknown; iat?: unknown };
+    try {
+      session = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+    const { user, iat } = session;
+    if (typeof user !== 'string' || typeof iat !== 'number' || Date.now() / 1000 - iat > SESSION_SECONDS) return undefined;
     if (config.oidc) return allowed.has(user) ? user : undefined;
     return user === PASSWORD_USER ? user : undefined;
   };

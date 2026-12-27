@@ -76,7 +76,7 @@ export async function sendReminders(db: Db, send: Send, publicUrl: string, now =
         sent++;
       } catch (err) {
         await db.update(archers).set({ reminderSentAt: null }).where(eq(archers.id, archer.id));
-        console.error(`Rappel à ${archer.email} non envoyé, nouvel essai plus tard`, err);
+        console.error(`Rappel de l'archer ${archer.id} non envoyé, nouvel essai plus tard`, err);
       }
     }
   }
