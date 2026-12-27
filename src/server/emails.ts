@@ -192,3 +192,58 @@ export function linkMail(settings: Competition, archer: Archer, publicUrl: strin
     ].join('\n'),
   };
 }
+
+export function cancellationMail(
+  settings: Competition,
+  archer: Archer,
+  depart: Depart,
+  list: { entry: Entry; depart: Depart }[],
+  publicUrl: string,
+  by: 'organisateur' | 'archer',
+): Mail {
+  const remaining = activeDeparts(list);
+  const confirmed = remaining.filter((d) => d.confirmed).length;
+  const price = priceFor(archer.ageCategory, pricesOf(settings));
+  const total = price === null ? null : price * confirmed;
+  const what =
+    by === 'organisateur'
+      ? `l'organisateur a annulé votre inscription au ${depart.label} du concours « ${settings.name} ».`
+      : `votre annulation au ${depart.label} du concours « ${settings.name} » est bien prise en compte.`;
+  const html = layout(settings, publicUrl, {
+    preheader: `Inscription annulée : ${depart.label}.`,
+    heading: 'Inscription annulée',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(
+        by === 'organisateur'
+          ? `L'organisateur a annulé votre inscription au <strong>${esc(depart.label)}</strong>.`
+          : `Votre annulation au <strong>${esc(depart.label)}</strong> est bien prise en compte.`,
+      ),
+      remaining.length > 0
+        ? archerCard({ name: archerName(archer), details: archerDetails(archer), departs: remaining })
+        : paragraph("Vous n'êtes plus inscrit à aucun départ de ce concours."),
+      confirmed > 0 ? totalBox('À régler au greffe à votre arrivée', formatPrice(total)) : '',
+      by === 'organisateur' ? note("S'il s'agit d'une erreur, contactez l'organisateur (coordonnées en bas de cet email).") : '',
+      button(manageLink(publicUrl, archer), remaining.length > 0 ? 'Consulter mon inscription' : "M'inscrire à un autre départ"),
+    ].join(''),
+  });
+  return {
+    to: archer.email,
+    subject: `Inscription annulée — ${depart.label} — ${settings.name}`,
+    html,
+    text: [
+      `Bonjour ${archer.firstName},`,
+      '',
+      `${what.charAt(0).toUpperCase()}${what.slice(1)}`,
+      '',
+      ...(remaining.length > 0
+        ? ['Vos départs :', ...remaining.map((d) => `- ${d.label} : ${d.confirmed ? 'inscrit' : "en liste d'attente"}`), '']
+        : ["Vous n'êtes plus inscrit à aucun départ de ce concours.", '']),
+      confirmed > 0 ? `À régler au greffe à votre arrivée : ${formatPrice(total)}.` : '',
+      by === 'organisateur' ? "S'il s'agit d'une erreur, contactez l'organisateur." : '',
+      `Votre inscription : ${manageLink(publicUrl, archer)}`,
+    ]
+      .filter((l, i, all) => !(l === '' && all[i - 1] === ''))
+      .join('\n'),
+  };
+}

@@ -122,7 +122,9 @@ describe('inscriptions', () => {
     expect(after.entries[0].status).toBe('confirmed');
     const stillWaiting = await (await app.request(`/api/registrations/${child.token}`)).json();
     expect(stillWaiting.entries[0].status).toBe('waiting');
-    expect(mailer.sent.map((m) => m.to)).toEqual(['attente@example.org']);
+    expect(mailer.sent.map((m) => m.to)).toEqual(['jean@example.org', 'attente@example.org']);
+    expect(mailer.sent[0]!.subject).toContain('Inscription annulée');
+    expect(mailer.sent[0]!.text).toContain('est bien prise en compte');
   });
 
   it('permet d’ajouter un départ depuis le lien personnel', async () => {
@@ -237,6 +239,47 @@ describe('administration', () => {
     expect((await app.request('/api/admin/login', json('POST', { password: 'faux' }))).status).toBe(401);
     const cookie = await adminCookie();
     expect((await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).status).toBe(200);
+  });
+
+  it('annule une inscription seulement avec le bon numéro de licence, et prévient l’archer', async () => {
+    await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
+    const first = await (await register({ licence: '765432B', email: 'annule@example.org', departIds: [departIds[0], departIds[1]] })).json();
+    for (let i = 0; i < 3; i++) await register({ club: `Club ${i}` });
+    await register({ lastName: 'Attente', email: 'attente@example.org' });
+    const cookie = await adminCookie();
+    const { entries } = await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json();
+    const entry = entries.find((e: { archer: { licence: string }; departId: number }) => e.archer.licence === '765432B' && e.departId === departIds[0]);
+    const cancel = (body: unknown) =>
+      app.request(`/api/admin/entries/${entry.id}/cancel`, { ...json('POST', body), headers: { 'content-type': 'application/json', Cookie: cookie } });
+    mailer.sent = [];
+    const wrong = await cancel({ licence: '765433B', notify: true });
+    expect(wrong.status).toBe(400);
+    expect((await wrong.json()).error).toContain('ne correspond pas');
+    expect(mailer.sent).toHaveLength(0);
+    const ok = await cancel({ licence: ' 765432b ', notify: true });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ promoted: 1, notified: true });
+    expect(mailer.sent.map((m) => m.to)).toEqual(['annule@example.org', 'attente@example.org']);
+    expect(mailer.sent[0]!.text).toContain("L'organisateur a annulé votre inscription");
+    expect(mailer.sent[0]!.html).toContain('Inscription annulée');
+    const me = await (await app.request(`/api/registrations/${first.token}`)).json();
+    expect(me.entries.map((e: { status: string }) => e.status)).toEqual(['cancelled', 'confirmed']);
+    expect((await cancel({ licence: '765432B', notify: true })).status).toBe(409);
+  });
+
+  it('annule sans prévenir l’archer quand on décoche l’email', async () => {
+    const reg = await (await register({ licence: '111222C' })).json();
+    const cookie = await adminCookie();
+    const { entries } = await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json();
+    const entry = entries.find((e: { archer: { licence: string } }) => e.archer.licence === '111222C');
+    mailer.sent = [];
+    const res = await app.request(`/api/admin/entries/${entry.id}/cancel`, {
+      ...json('POST', { licence: '111222C', notify: false }),
+      headers: { 'content-type': 'application/json', Cookie: cookie },
+    });
+    expect(res.status).toBe(200);
+    expect(mailer.sent).toHaveLength(0);
+    expect((await (await app.request(`/api/registrations/${reg.token}`)).json()).entries[0].status).toBe('cancelled');
   });
 
   it('promeut la liste d’attente quand on ajoute des buttes', async () => {
