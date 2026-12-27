@@ -85,6 +85,8 @@ describe('inscriptions', () => {
     expect(mailer.sent).toHaveLength(1);
     expect(mailer.sent[0]!.text).toContain('14 €');
     expect(mailer.sent[0]!.text).toContain(`https://inscriptions.example.org/inscription/${body.token}`);
+    expect(mailer.sent[0]!.html).toContain(`href="https://inscriptions.example.org/inscription/${body.token}"`);
+    expect(mailer.sent[0]!.html).toContain('14 €');
   });
 
   it('refuse une catégorie qui n’existe pas pour l’arme', async () => {
