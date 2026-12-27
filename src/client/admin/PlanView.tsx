@@ -35,13 +35,13 @@ export function PlanView({ departs }: { departs: AdminDepart[] }) {
   );
 }
 
-function PlanGrid({ plan }: { plan: Plan }) {
+export function PlanGrid({ plan, publicView = false }: { plan: Plan; publicView?: boolean }) {
   return (
     <>
       <h2>
         {plan.depart.label} — {plan.buttes.length} / {plan.depart.buttes} cibles occupées
       </h2>
-      {plan.buttes.length > 0 && (
+      {!publicView && plan.buttes.length > 0 && (
         <p className="hint">
           Passage AB : {plan.rotations.ab} archers · passage CD : {plan.rotations.cd} archers
         </p>
@@ -58,7 +58,7 @@ function PlanGrid({ plan }: { plan: Plan }) {
       {plan.buttes.length === 0 && <p>Aucun inscrit confirmé sur ce départ.</p>}
       <div className="plan">
         {plan.buttes.map((b) => {
-          const monoClub = new Set(b.positions.map((p) => normalizeClub(p.club))).size === 1;
+          const monoClub = !publicView && new Set(b.positions.map((p) => normalizeClub(p.club))).size === 1;
           const at = (letter: string) => b.positions.find((p) => p.letter === letter);
           const slot = (letter: string) => {
             const p = at(letter);

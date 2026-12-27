@@ -32,6 +32,7 @@ export type PublicSettings = MandatFields & {
   info: string;
   registrationOpen: boolean;
   publicList: boolean;
+  publicPlan: boolean;
   prices: { youth: number | null; adult: number | null; beginner: number | null };
   licenceLookup: boolean;
 };
@@ -88,7 +89,7 @@ export type MyRegistration = {
   face: Face;
   email: string;
   competition: { slug: string; name: string };
-  entries: { departId: number; label: string; status: EntryStatus }[];
+  entries: { departId: number; label: string; status: EntryStatus; target: string | null }[];
 };
 
 export type Settings = Omit<PublicSettings, 'licenceLookup' | 'registrationOpen' | 'prices'> & {
@@ -100,6 +101,9 @@ export type Settings = Omit<PublicSettings, 'licenceLookup' | 'registrationOpen'
   priceYouth: number | null;
   priceAdult: number | null;
   priceBeginner: number | null;
+  reminderDays: number;
+  notifyMode: 'off' | 'each' | 'daily';
+  notifyEmails: string;
 };
 
 export type AdminDepart = Schedule & {
@@ -142,12 +146,14 @@ export type Plan = {
   buttes: {
     butte: number;
     kind: string;
-    positions: { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
+    positions: { letter: string; entryId?: string; name: string; club: string; face: Face; weapon: string; category: string }[];
   }[];
   monoClub: number;
   overflow: boolean;
   rotations: { ab: number; cd: number };
 };
+
+export type PublicPlan = { name: string; departs: { id: number; label: string; buttes: number; plan: Plan['buttes'] }[] };
 
 export class ApiError extends Error {
   constructor(

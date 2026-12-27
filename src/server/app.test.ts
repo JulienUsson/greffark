@@ -8,6 +8,7 @@ import { createApp } from './app';
 import { schema, seed, type Db } from './db';
 import { MemoryBackupStore } from './backups';
 import { MemoryMailer } from './mailer';
+import { sendDigests, sendReminders } from './notifications';
 
 let db: Db;
 let mailer: MemoryMailer;
@@ -772,5 +773,137 @@ describe('remplissage public des départs', () => {
     expect(JSON.stringify(list)).not.toContain('960000A');
     const page = await (await app.request(C)).json();
     expect(page.departs.map((d: { confirmed: number }) => d.confirmed)).toEqual([1, 0, 0]);
+  });
+});
+
+describe('plan des cibles public', () => {
+  it('ne publie le plan que si l’organisateur l’a choisi, sans identifiants internes', async () => {
+    const reg = await (await register({ lastName: 'Cible', firstName: 'Anne' })).json();
+    expect((await app.request(`${C}/plan`)).status).toBe(404);
+    expect((await (await app.request(`/api/registrations/${reg.token}`)).json()).entries[0].target).toBeNull();
+    expect((await (await app.request(C)).json()).settings.publicPlan).toBe(false);
+    await db.update(schema.competitions).set({ publicPlan: true });
+    expect((await (await app.request(C)).json()).settings.publicPlan).toBe(true);
+    const plan = await (await app.request(`${C}/plan`)).json();
+    const position = plan.departs[0].plan[0].positions[0];
+    expect(position.name).toBe('CIBLE Anne');
+    expect(position.entryId).toBeUndefined();
+    const mine = await (await app.request(`/api/registrations/${reg.token}`)).json();
+    expect(mine.entries[0].target).toBe(`${plan.departs[0].plan[0].butte}${position.letter}`);
+    await db.update(schema.competitions).set({ archivedAt: new Date() });
+    expect((await app.request(`${C}/plan`)).status).toBe(404);
+  });
+});
+
+describe('notifications aux organisateurs', () => {
+  it('prévient à chaque inscription, ajout de départ et désistement', async () => {
+    await db.update(schema.competitions).set({ notifyMode: 'each', notifyEmails: 'orga@example.org, bureau@example.org' });
+    const reg = await (await register({ lastName: 'Nouveau' })).json();
+    expect(mailer.sent.map((m) => m.to)).toEqual(['jean@example.org', 'orga@example.org, bureau@example.org']);
+    expect(mailer.sent[1]!.subject).toContain('Nouvelle inscription — NOUVEAU Jean');
+    expect(mailer.sent[1]!.text).toContain('Départ 1 : 1/60 inscrits');
+    mailer.sent = [];
+    await app.request(`/api/registrations/${reg.token}/departs/${departIds[1]}`, { method: 'POST' });
+    expect(mailer.sent.map((m) => m.subject)).toEqual([expect.stringContaining('Inscription'), expect.stringContaining('Départ ajouté — NOUVEAU Jean')]);
+    mailer.sent = [];
+    await app.request(`/api/registrations/${reg.token}/departs/${departIds[0]}`, { method: 'DELETE' });
+    expect(mailer.sent.at(-1)!.subject).toContain('Désistement — NOUVEAU Jean');
+    expect(mailer.sent.at(-1)!.to).toBe('orga@example.org, bureau@example.org');
+  });
+
+  it('utilise l’email de contact par défaut et ne prévient pas quand c’est désactivé', async () => {
+    await db.update(schema.competitions).set({ contactEmail: 'contact@example.org' });
+    await register();
+    expect(mailer.sent).toHaveLength(1);
+    await db.update(schema.competitions).set({ notifyMode: 'each' });
+    mailer.sent = [];
+    await register();
+    expect(mailer.sent.map((m) => m.to)).toEqual(['jean@example.org', 'contact@example.org']);
+  });
+
+  it('refuse une adresse invalide dans les réglages', async () => {
+    const cookie = await adminCookie();
+    const { settings } = await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json();
+    const res = await app.request(A(), json('PUT', { ...settings, notifyMode: 'each', notifyEmails: 'orga@example.org, pas-une-adresse' }, cookie));
+    expect(res.status).toBe(400);
+    const ok = await app.request(
+      A(),
+      json('PUT', { ...settings, notifyMode: 'daily', notifyEmails: 'orga@example.org; bureau@example.org', reminderDays: 2 }, cookie),
+    );
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).reminderDays).toBe(2);
+  });
+
+  it('envoie un récapitulatif quotidien des inscriptions et désistements', async () => {
+    await db.update(schema.competitions).set({ notifyMode: 'daily', notifyEmails: 'orga@example.org', digestSentAt: new Date(Date.now() - 3_600_000) });
+    const a = await (await register({ lastName: 'Alpha' })).json();
+    await register({ lastName: 'Beta' });
+    await app.request(`/api/registrations/${a.token}/departs/${departIds[0]}`, { method: 'DELETE' });
+    const sent: { to: string; subject: string; text: string }[] = [];
+    const send = async (mails: { to: string; subject: string; text: string }[]) => void sent.push(...mails);
+    const morning = new Date(Date.now() + 86_400_000);
+    morning.setUTCHours(8, 0, 0, 0);
+    expect(await sendDigests(db, send, config.publicUrl, morning)).toBe(1);
+    expect(sent[0]!.to).toBe('orga@example.org');
+    expect(sent[0]!.subject).toContain('1 inscription, 1 désistement');
+    expect(sent[0]!.text).toContain('BETA Jean');
+    expect(sent[0]!.text).toContain('ALPHA Jean');
+    expect(await sendDigests(db, send, config.publicUrl, new Date(morning.getTime() + 3_600_000))).toBe(0);
+    const next = new Date(morning.getTime() + 86_400_000);
+    expect(await sendDigests(db, send, config.publicUrl, next)).toBe(0);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe('rappel avant le concours', () => {
+  it('envoie un rappel unique avec horaires, cible et lien de désistement', async () => {
+    await db.update(schema.competitions).set({ startDate: '2027-01-10', endDate: '2027-01-11', publicPlan: true, address: '1 rue du Tir, 63370 Lempdes' });
+    await db.update(schema.departs).set({ day: '2027-01-10', greffe: '08:30' }).where(eq(schema.departs.id, departIds[0]!));
+    await db.update(schema.departs).set({ day: '2027-01-11' }).where(eq(schema.departs.id, departIds[1]!));
+    const reg = await (await register({ lastName: 'Rappel', departIds: [departIds[0], departIds[1]] })).json();
+    await register({ lastName: 'Sansmail', email: '' }).catch(() => undefined);
+    await db.update(schema.archers).set({ createdAt: new Date('2026-12-01T10:00:00Z') });
+    const sent: { to: string; subject: string; text: string; html?: string }[] = [];
+    const send = async (mails: typeof sent) => void sent.push(...mails);
+    expect(await sendReminders(db, send, config.publicUrl, new Date('2027-01-06T10:00:00Z'))).toBe(0);
+    expect(await sendReminders(db, send, config.publicUrl, new Date('2027-01-07T10:00:00Z'))).toBe(1);
+    const mail = sent[0]!;
+    expect(mail.to).toBe('jean@example.org');
+    expect(mail.subject).toBe('Rappel — Concours salle 18 m — Dimanche 10 janvier');
+    expect(mail.text).toContain('Départ 1 : inscrit (Dimanche 10 janvier · greffe 8h30 · cible');
+    expect(mail.text).toContain('Départ 2 : inscrit (Lundi 11 janvier');
+    expect(mail.text).toContain(`/inscription/${reg.token}`);
+    expect(mail.html).toContain('itinéraire');
+    expect(await sendReminders(db, send, config.publicUrl, new Date('2027-01-08T10:00:00Z'))).toBe(0);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('réessaie plus tard quand l’envoi échoue', async () => {
+    await db.update(schema.competitions).set({ startDate: '2027-01-10' });
+    await register();
+    await db.update(schema.archers).set({ createdAt: new Date('2026-12-01T10:00:00Z') });
+    const failing = async () => {
+      throw new Error('SMTP 421');
+    };
+    expect(await sendReminders(db, failing, config.publicUrl, new Date('2027-01-07T10:00:00Z'))).toBe(0);
+    expect((await db.select().from(schema.archers))[0]!.reminderSentAt).toBeNull();
+    const sent: unknown[] = [];
+    expect(await sendReminders(db, async (m) => void sent.push(...m), config.publicUrl, new Date('2027-01-07T10:15:00Z'))).toBe(1);
+
+    await db.update(schema.competitions).set({ notifyMode: 'daily', notifyEmails: 'orga@example.org', digestSentAt: new Date('2027-01-06T07:30:00Z') });
+    await db.update(schema.entries).set({ createdAt: new Date('2027-01-06T12:00:00Z') });
+    expect(await sendDigests(db, failing, config.publicUrl, new Date('2027-01-07T08:00:00Z'))).toBe(0);
+    expect((await db.select().from(schema.competitions))[0]!.digestSentAt).toEqual(new Date('2027-01-06T07:30:00Z'));
+    expect(await sendDigests(db, async (m) => void sent.push(...m), config.publicUrl, new Date('2027-01-07T08:15:00Z'))).toBe(1);
+  });
+
+  it('ne relance pas quand le rappel est désactivé ou le concours archivé', async () => {
+    await db.update(schema.competitions).set({ startDate: '2027-01-10', reminderDays: 0 });
+    await register();
+    await db.update(schema.archers).set({ createdAt: new Date('2026-12-01T10:00:00Z') });
+    const send = async () => undefined;
+    expect(await sendReminders(db, send, config.publicUrl, new Date('2027-01-08T10:00:00Z'))).toBe(0);
+    await db.update(schema.competitions).set({ reminderDays: 3, archivedAt: new Date() });
+    expect(await sendReminders(db, send, config.publicUrl, new Date('2027-01-08T10:00:00Z'))).toBe(0);
   });
 });

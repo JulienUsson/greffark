@@ -24,6 +24,11 @@ export const competitions = pgTable('competitions', {
   info: text('info').notNull().default(''),
   registrationOpen: boolean('registration_open').notNull().default(false),
   publicList: boolean('public_list').notNull().default(true),
+  publicPlan: boolean('public_plan').notNull().default(false),
+  reminderDays: integer('reminder_days').notNull().default(3),
+  notifyMode: text('notify_mode').$type<NotifyMode>().notNull().default('off'),
+  notifyEmails: text('notify_emails').notNull().default(''),
+  digestSentAt: timestamp('digest_sent_at', { withTimezone: true }),
   priceYouth: integer('price_youth').default(700),
   priceAdult: integer('price_adult').default(1000),
   priceBeginner: integer('price_beginner'),
@@ -96,6 +101,7 @@ export const archers = pgTable(
   email: text('email').notNull(),
   phone: text('phone').notNull().default(''),
   note: text('note').notNull().default(''),
+  reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.competitionId, t.licence)],
@@ -113,11 +119,13 @@ export const entries = pgTable(
       .references(() => departs.id, { onDelete: 'cascade' }),
     status: text('status').$type<EntryStatus>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   },
   (t) => [unique().on(t.archerId, t.departId)],
 );
 
 export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
+export type NotifyMode = 'off' | 'each' | 'daily';
 export type AssetKind = 'header-left' | 'header-right' | 'partner';
 export type Archer = typeof archers.$inferSelect;
 export type Depart = typeof departs.$inferSelect;

@@ -206,6 +206,12 @@ export function Register() {
             <Link to={`/c/${slug}/inscrits`}>Voir les inscrits</Link>
           </>
         )}
+        {settings.publicPlan && (
+          <>
+            {' · '}
+            <Link to={`/c/${slug}/plan`}>Plan des cibles</Link>
+          </>
+        )}
       </p>
       {settings.registrationOpen && settings.registrationDeadline && (
         <div className="alert warn">Inscription avant le {formatDate(settings.registrationDeadline, true)}.</div>

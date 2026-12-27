@@ -6,20 +6,22 @@ import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
 import { canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
-import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, parisToday } from '../shared/mandat';
+import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, parisToday, splitList } from '../shared/mandat';
 import { computeStats, slugify } from '../shared/stats';
 import { adminAuth, type AuthConfig } from './auth';
 import { backupName, createBackup, describeBackup, dumpDatabase, listBackups, restoreDatabase, type BackupStore } from './backups';
 import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
-import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, promotionMail } from './emails';
+import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, organizerMail, promotionMail, type OrganizerEvent } from './emails';
+import { competitionFill } from './notifications';
 import { parseFftaFile } from './licensees';
 import type { Mail, Mailer } from './mailer';
 import {
   addEntry,
   archerFace,
   cancelEntry,
+  competitionTargets,
   departPlan,
   departSummaries,
   HttpError,
@@ -79,6 +81,15 @@ const settingsSchema = z
     info: z.string().trim().max(4000),
     registrationOpen: z.boolean(),
     publicList: z.boolean().default(true),
+    publicPlan: z.boolean().default(false),
+    reminderDays: z.number().int().min(0).max(14).default(3),
+    notifyMode: z.enum(['off', 'each', 'daily']).default('off'),
+    notifyEmails: z
+      .string()
+      .trim()
+      .max(500)
+      .default('')
+      .refine((v) => splitList(v.replace(/;/g, ',')).every((e) => z.email().safeParse(e).success), 'une des adresses est invalide'),
     priceYouth: z.number().int().min(0).nullable(),
     priceAdult: z.number().int().min(0).nullable(),
     priceBeginner: z.number().int().min(0).nullable(),
@@ -255,6 +266,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
 
   const publicArcher = async (archer: Archer) => {
     const competition = await competitionById(archer.competitionId);
+    const targets = competition.publicPlan && !competition.archivedAt ? await competitionTargets(db, competition.id) : undefined;
     return {
       licence: archer.licence,
       lastName: archer.lastName,
@@ -267,8 +279,19 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       face: archerFace(archer),
       email: archer.email,
       competition: { slug: competition.slug, name: competition.name },
-      entries: (await archerEntries(archer.id)).map(({ entry, depart }) => ({ departId: depart.id, label: depart.label, status: entry.status })),
+      entries: (await archerEntries(archer.id)).map(({ entry, depart }) => ({
+        departId: depart.id,
+        label: depart.label,
+        status: entry.status,
+        target: entry.status === 'confirmed' ? (targets?.get(entry.id) ?? null) : null,
+      })),
     };
+  };
+
+  const notifyOrganizers = async (competition: Competition, event: OrganizerEvent) => {
+    if (competition.notifyMode !== 'each') return;
+    const mail = organizerMail(competition, event, await competitionFill(db, competition.id), config.publicUrl);
+    if (mail.to) await send([mail]);
   };
 
   const findByToken = async (token: string) => {
@@ -394,6 +417,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         info: s.info,
         registrationOpen: isOpen(s),
         publicList: s.publicList && !s.archivedAt,
+        publicPlan: s.publicPlan && !s.archivedAt,
         prices: { youth: s.priceYouth, adult: s.priceAdult, beginner: s.priceBeginner },
         organizer: s.organizer,
         coordinates: s.coordinates,
@@ -478,7 +502,32 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         ? confirmationMail(competition, items[0]!.archer, items[0]!.list, config.publicUrl)
         : groupConfirmationMail(competition, items, config.publicUrl),
     ]);
+    await notifyOrganizers(competition, { kind: 'inscription', items });
     return c.json({ registrations: await Promise.all(created.map(async (archer) => ({ token: archer.token, archer: await publicArcher(archer) }))) }, 201);
+  });
+
+  app.get('/api/competitions/:slug/plan', async (c) => {
+    const s = await competitionBySlug(c.req.param('slug'));
+    if (!s.publicPlan || s.archivedAt) throw new HttpError(404, 'Le plan des cibles de ce concours n’est pas publié');
+    const list = await db.select().from(departs).where(eq(departs.competitionId, s.id)).orderBy(asc(departs.position));
+    return c.json({
+      name: s.name,
+      departs: await Promise.all(
+        list.map(async (d) => {
+          const plan = await departPlan(db, d.id);
+          return {
+            id: d.id,
+            label: d.label,
+            buttes: d.buttes,
+            plan: plan.buttes.map((b) => ({
+              butte: b.butte,
+              kind: b.kind,
+              positions: b.positions.map((p) => ({ letter: p.letter, name: p.name, club: p.club, face: p.face, weapon: p.weapon, category: p.category })),
+            })),
+          };
+        }),
+      ),
+    });
   });
 
   app.post('/api/competitions/:slug/registrations/resend', zValidator('json', z.object({ licence: z.string().trim().min(4).max(12) })), async (c) => {
@@ -527,8 +576,14 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const archer = await findByToken(c.req.param('token'));
     const competition = await competitionById(archer.competitionId);
     if (!isOpen(competition)) throw new HttpError(403, 'Les inscriptions sont fermées');
-    await db.transaction((tx) => addEntry(tx, archer, Number(c.req.param('departId'))));
-    await send([confirmationMail(competition, archer, await archerEntries(archer.id), config.publicUrl)]);
+    const before = await archerEntries(archer.id);
+    const entry = await db.transaction((tx) => addEntry(tx, archer, Number(c.req.param('departId'))));
+    const list = await archerEntries(archer.id);
+    await send([confirmationMail(competition, archer, list, config.publicUrl)]);
+    const previous = before.find((x) => x.entry.id === entry.id);
+    if (!previous || previous.entry.status === 'cancelled') {
+      await notifyOrganizers(competition, { kind: 'ajout', archer, depart: list.find((x) => x.entry.id === entry.id)!.depart, status: entry.status });
+    }
     return c.json(await publicArcher(archer));
   });
 
@@ -542,6 +597,14 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const wasActive = entry.status !== 'cancelled';
     const promoted = await db.transaction((tx) => cancelEntry(tx, entry));
     await send([...(wasActive ? [await cancellation(archer, entry.departId, 'archer')] : []), ...(await promotionMails(promoted))]);
+    if (wasActive) {
+      const competition = await competitionById(archer.competitionId);
+      const [depart] = await db.select().from(departs).where(eq(departs.id, entry.departId));
+      const promotedWith = await Promise.all(
+        promoted.map(async (p) => ({ archer: p.archer, depart: (await db.select().from(departs).where(eq(departs.id, p.entry.departId)))[0]! })),
+      );
+      await notifyOrganizers(competition, { kind: 'desistement', archer, depart: depart!, promoted: promotedWith });
+    }
     return c.json(await publicArcher(archer));
   });
 

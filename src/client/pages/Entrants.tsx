@@ -72,6 +72,12 @@ export function Entrants() {
           <p className="subtitle">
             {competitionSubtitle(settings) && `${competitionSubtitle(settings)} · `}
             <Link to={`/c/${slug}`}>{settings.registrationOpen ? "S'inscrire" : 'Le concours'}</Link> · <Link to={`/c/${slug}/mandat`}>Mandat</Link>
+            {settings.publicPlan && (
+              <>
+                {' · '}
+                <Link to={`/c/${slug}/plan`}>Plan des cibles</Link>
+              </>
+            )}
           </p>
         </>
       )}
