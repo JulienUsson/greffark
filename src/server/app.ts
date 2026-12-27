@@ -13,7 +13,7 @@ import { backupName, createBackup, describeBackup, dumpDatabase, listBackups, re
 import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
-import { confirmationMail, groupConfirmationMail, linkMail, promotionMail } from './emails';
+import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, promotionMail } from './emails';
 import { parseFftaFile } from './licensees';
 import type { Mail, Mailer } from './mailer';
 import {
@@ -232,6 +232,12 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       .innerJoin(departs, eq(entries.departId, departs.id))
       .where(eq(entries.archerId, archerId))
       .orderBy(asc(departs.position));
+
+  const cancellation = async (archer: Archer, departId: number, by: 'organisateur' | 'archer') => {
+    const list = await archerEntries(archer.id);
+    const depart = list.find((l) => l.depart.id === departId)!.depart;
+    return cancellationMail(await competitionById(archer.competitionId), archer, depart, list, config.publicUrl, by);
+  };
 
   const promotionMails = async (promoted: EntryWithArcher[]) => {
     if (promoted.length === 0) return [];
@@ -531,8 +537,9 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       .from(entries)
       .where(and(eq(entries.archerId, archer.id), eq(entries.departId, Number(c.req.param('departId')))));
     if (!entry) throw new HttpError(404, 'Inscription introuvable pour ce départ');
+    const wasActive = entry.status !== 'cancelled';
     const promoted = await db.transaction((tx) => cancelEntry(tx, entry));
-    await send(await promotionMails(promoted));
+    await send([...(wasActive ? [await cancellation(archer, entry.departId, 'archer')] : []), ...(await promotionMails(promoted))]);
     return c.json(await publicArcher(archer));
   });
 
@@ -863,15 +870,20 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     return c.json({ ok: true });
   });
 
-  app.delete('/api/admin/entries/:id', async (c) => {
-    const [entry] = await db
-      .select()
+  app.post('/api/admin/entries/:id/cancel', zValidator('json', z.object({ licence: z.string(), notify: z.boolean() })), async (c) => {
+    const body = c.req.valid('json');
+    const [row] = await db
+      .select({ entry: entries, archer: archers })
       .from(entries)
+      .innerJoin(archers, eq(entries.archerId, archers.id))
       .where(eq(entries.id, c.req.param('id')));
-    if (!entry) throw new HttpError(404, 'Inscription introuvable');
-    const promoted = await db.transaction((tx) => cancelEntry(tx, entry));
-    await send(await promotionMails(promoted));
-    return c.json({ promoted: promoted.length });
+    if (!row) throw new HttpError(404, 'Inscription introuvable');
+    if (normalizeLicence(body.licence) !== normalizeLicence(row.archer.licence))
+      throw new HttpError(400, 'Le numéro de licence ne correspond pas à cet archer');
+    if (row.entry.status === 'cancelled') throw new HttpError(409, 'Cette inscription est déjà annulée');
+    const promoted = await db.transaction((tx) => cancelEntry(tx, row.entry));
+    await send([...(body.notify ? [await cancellation(row.archer, row.entry.departId, 'organisateur')] : []), ...(await promotionMails(promoted))]);
+    return c.json({ promoted: promoted.length, notified: body.notify && Boolean(row.archer.email) });
   });
 
   app.get('/api/admin/plan/:departId', async (c) => {
