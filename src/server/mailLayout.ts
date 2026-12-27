@@ -50,13 +50,13 @@ export const button = (href: string, label: string) =>
 export const total = (label: string, amount: string) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;border-collapse:separate"><tr><td style="background:${C.navy};border-radius:10px;padding:16px 20px"><div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:${C.gold}">${esc(label)}</div><div style="font-family:${DISPLAY};font-size:30px;font-weight:700;color:#ffffff;line-height:1.2">${esc(amount)}</div></td></tr></table>`;
 
-export type DepartLine = { label: string; position: number; confirmed: boolean };
+export type DepartLine = { label: string; position: number; confirmed: boolean; detail?: string };
 
 export const archerCard = (a: { name: string; details: string[]; departs: DepartLine[]; link?: { href: string; label: string } }) => {
   const rows = a.departs
     .map(
       (d) =>
-        `<tr><td style="padding:8px 0;border-top:1px solid ${C.border};width:20px;vertical-align:middle">${dot(d.position)}</td><td style="padding:8px 8px;border-top:1px solid ${C.border};font-size:15px;font-weight:600;color:${C.text}">${esc(d.label)}</td><td align="right" style="padding:8px 0;border-top:1px solid ${C.border}">${pill(d.confirmed)}</td></tr>`,
+        `<tr><td style="padding:8px 0;border-top:1px solid ${C.border};width:20px;vertical-align:middle">${dot(d.position)}</td><td style="padding:8px 8px;border-top:1px solid ${C.border};font-size:15px;font-weight:600;color:${C.text}">${esc(d.label)}${d.detail ? `<div style="font-size:14px;font-weight:400;color:${C.muted}">${esc(d.detail)}</div>` : ''}</td><td align="right" style="padding:8px 0;border-top:1px solid ${C.border}">${pill(d.confirmed)}</td></tr>`,
     )
     .join('');
   const link = a.link
@@ -70,6 +70,7 @@ export function layout(settings: Competition, publicUrl: string, { preheader, he
   const subtitle = competitionSubtitle(settings);
   const links = [`<a href="${esc(`${base}/c/${settings.slug}/mandat`)}" style="color:${C.blue}">Mandat du concours</a>`];
   if (settings.publicList) links.push(`<a href="${esc(`${base}/c/${settings.slug}/inscrits`)}" style="color:${C.blue}">Liste des inscrits</a>`);
+  if (settings.publicPlan) links.push(`<a href="${esc(`${base}/c/${settings.slug}/plan`)}" style="color:${C.blue}">Plan des cibles</a>`);
   const contact = [settings.contactName, settings.contactPhone, settings.contactEmail].filter(Boolean).map(esc).join(' · ');
   const stripe = RINGS.map((c) => `<td style="height:5px;line-height:5px;font-size:0;background:${c}">&nbsp;</td>`).join('');
   return `<!DOCTYPE html>

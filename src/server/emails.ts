@@ -1,8 +1,9 @@
 import { FACE_LABELS, findAgeCategory, priceFor, WEAPONS, type Prices, type Weapon } from '../shared/categories';
+import { dayLabel, formatTime, isIsoDate, mapsUrl, PAYMENT_METHODS, splitList } from '../shared/mandat';
 import type { Mail } from './mailer';
 import { archerCard, button, esc, layout, note, paragraph, total as totalBox, type DepartLine } from './mailLayout';
 import { archerFace } from './registrations';
-import type { Archer, Depart, Entry, Competition } from './db/schema';
+import type { Archer, Depart, Entry, EntryStatus, Competition } from './db/schema';
 
 export function formatPrice(cents: number | null): string {
   if (cents === null) return 'tarif à préciser';
@@ -245,5 +246,198 @@ export function cancellationMail(
     ]
       .filter((l, i, all) => !(l === '' && all[i - 1] === ''))
       .join('\n'),
+  };
+}
+
+export function departDay(depart: Depart, settings: Competition): string {
+  return isIsoDate(depart.day) ? depart.day : (settings.startDate ?? '');
+}
+
+export function reminderMail(
+  settings: Competition,
+  archer: Archer,
+  list: { entry: Entry; depart: Depart }[],
+  publicUrl: string,
+  targets?: Map<string, string>,
+): Mail {
+  const active = list.filter(({ entry }) => entry.status !== 'cancelled').sort((a, b) => a.depart.position - b.depart.position);
+  const detail = ({ entry, depart }: { entry: Entry; depart: Depart }) => {
+    const day = departDay(depart, settings);
+    const target = entry.status === 'confirmed' ? targets?.get(entry.id) : undefined;
+    return [day && dayLabel(day), depart.greffe && `greffe ${formatTime(depart.greffe)}`, target && `cible ${target}`].filter(Boolean).join(' · ');
+  };
+  const confirmed = active.filter(({ entry }) => entry.status === 'confirmed').length;
+  const price = priceFor(archer.ageCategory, pricesOf(settings));
+  const total = price === null ? null : price * confirmed;
+  const map = mapsUrl(settings.coordinates, settings.address);
+  const payments = splitList(settings.payments)
+    .map((code) => PAYMENT_METHODS.find((m) => m.code === code)?.label ?? code)
+    .join(', ');
+  const first = active.find(({ entry }) => entry.status === 'confirmed');
+  const firstDay = first ? departDay(first.depart, settings) : '';
+  const html = layout(settings, publicUrl, {
+    preheader: `Récapitulatif avant le concours${firstDay ? ` de ${dayLabel(firstDay).toLowerCase()}` : ''} : horaires, lieu et montant à régler.`,
+    heading: 'C’est bientôt !',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(`Le concours <strong>${esc(settings.name)}</strong> approche. Voici votre récapitulatif.`),
+      archerCard({
+        name: archerName(archer),
+        details: archerDetails(archer),
+        departs: active.map((item) => ({
+          label: item.depart.label,
+          position: item.depart.position,
+          confirmed: item.entry.status === 'confirmed',
+          detail: detail(item),
+        })),
+      }),
+      settings.venue || settings.address
+        ? paragraph(
+            `<strong>Lieu</strong> : ${esc([settings.venue, settings.address].filter(Boolean).join(' — '))}${map ? ` · <a href="${esc(map)}" style="color:#1f6fd1">itinéraire</a>` : ''}`,
+          )
+        : '',
+      confirmed > 0 ? totalBox('À régler au greffe à votre arrivée', formatPrice(total)) : '',
+      payments ? note(`Paiements acceptés : ${esc(payments)}.`) : '',
+      active.some(({ entry }) => entry.status === 'waiting')
+        ? note("Vous êtes encore en liste d'attente sur un départ : vous serez prévenu par email si une place se libère.")
+        : '',
+      paragraph("Vous ne pouvez plus venir ? Merci de vous désister : votre place ira à un archer en liste d'attente."),
+      button(manageLink(publicUrl, archer), 'Gérer mon inscription'),
+    ].join(''),
+  });
+  return {
+    to: archer.email,
+    subject: `Rappel — ${settings.name}${firstDay ? ` — ${dayLabel(firstDay)}` : ''}`,
+    html,
+    text: [
+      `Bonjour ${archer.firstName},`,
+      '',
+      `Le concours « ${settings.name} » approche. Voici votre récapitulatif.`,
+      '',
+      ...active.map(
+        (item) => `- ${item.depart.label} : ${item.entry.status === 'confirmed' ? 'inscrit' : "en liste d'attente"}${detail(item) ? ` (${detail(item)})` : ''}`,
+      ),
+      '',
+      settings.venue || settings.address ? `Lieu : ${[settings.venue, settings.address].filter(Boolean).join(' — ')}` : '',
+      map ? `Itinéraire : ${map}` : '',
+      confirmed > 0 ? `À régler au greffe à votre arrivée : ${formatPrice(total)}.` : '',
+      payments ? `Paiements acceptés : ${payments}.` : '',
+      '',
+      `Vous ne pouvez plus venir ? Merci de vous désister pour libérer votre place : ${manageLink(publicUrl, archer)}`,
+    ]
+      .filter((l, i, all) => !(l === '' && all[i - 1] === ''))
+      .join('\n'),
+  };
+}
+
+export type Fill = { label: string; confirmed: number; capacity: number; waiting: number };
+
+export type OrganizerEvent =
+  | { kind: 'inscription'; items: { archer: Archer; list: { entry: Entry; depart: Depart }[] }[] }
+  | { kind: 'ajout'; archer: Archer; depart: Depart; status: EntryStatus }
+  | { kind: 'desistement'; archer: Archer; depart: Depart; promoted: { archer: Archer; depart: Depart }[] };
+
+export function organizerRecipients(settings: Competition): string {
+  const list = splitList(settings.notifyEmails.replace(/;/g, ','));
+  return (list.length > 0 ? list : [settings.contactEmail]).filter(Boolean).join(', ');
+}
+
+const plainName = (archer: Archer) => `${archer.lastName.toUpperCase()} ${archer.firstName}`;
+const statusLabel = (status: EntryStatus) => (status === 'confirmed' ? 'inscrit' : status === 'waiting' ? "liste d'attente" : 'annulé');
+const fillLines = (fill: Fill[]) => fill.map((f) => `${f.label} : ${f.confirmed}/${f.capacity} inscrits${f.waiting ? `, ${f.waiting} en attente` : ''}`);
+const adminLink = (publicUrl: string, settings: Competition) => `${publicUrl.replace(/\/$/, '')}/admin/${settings.id}`;
+
+export function organizerMail(settings: Competition, event: OrganizerEvent, fill: Fill[], publicUrl: string): Mail {
+  let subject: string;
+  let heading: string;
+  let lines: string[];
+  let cards: string[];
+  if (event.kind === 'inscription') {
+    const n = event.items.length;
+    heading = n > 1 ? `${n} nouvelles inscriptions` : 'Nouvelle inscription';
+    subject = `${heading} — ${n > 1 ? event.items.map(({ archer }) => plainName(archer)).join(', ') : plainName(event.items[0]!.archer)}`;
+    lines = event.items.flatMap(({ archer, list }) => [
+      `${plainName(archer)} — ${archer.club} — ${describe(archer)}`,
+      ...activeDeparts(list).map((d) => `  - ${d.label} : ${d.confirmed ? 'inscrit' : "liste d'attente"}`),
+    ]);
+    cards = event.items.map(({ archer, list }) =>
+      archerCard({ name: archerName(archer), details: [...archerDetails(archer), archer.email].filter(Boolean), departs: activeDeparts(list) }),
+    );
+  } else if (event.kind === 'ajout') {
+    heading = 'Départ ajouté';
+    subject = `Départ ajouté — ${plainName(event.archer)} — ${event.depart.label}`;
+    lines = [`${plainName(event.archer)} (${event.archer.club}) s'est ajouté au ${event.depart.label} : ${statusLabel(event.status)}.`];
+    cards = [
+      archerCard({
+        name: archerName(event.archer),
+        details: archerDetails(event.archer),
+        departs: [{ label: event.depart.label, position: event.depart.position, confirmed: event.status === 'confirmed' }],
+      }),
+    ];
+  } else {
+    heading = 'Désistement';
+    subject = `Désistement — ${plainName(event.archer)} — ${event.depart.label}`;
+    lines = [
+      `${plainName(event.archer)} (${event.archer.club}) s'est désisté du ${event.depart.label}.`,
+      ...event.promoted.map((p) => `${plainName(p.archer)} (${p.archer.club}) passe de la liste d'attente aux inscrits du ${p.depart.label}.`),
+    ];
+    cards = lines.map((l) => paragraph(esc(l)));
+  }
+  const html = layout(settings, publicUrl, {
+    preheader: lines[0] ?? heading,
+    heading,
+    body: [
+      ...cards,
+      fill.length > 0 ? note(fillLines(fill).map(esc).join('<br>')) : '',
+      button(adminLink(publicUrl, settings), "Ouvrir l'administration"),
+      note('Vous recevez cet email car vous êtes indiqué comme organisateur de ce concours dans Greffark.'),
+    ].join(''),
+  });
+  return {
+    to: organizerRecipients(settings),
+    subject: `${subject} — ${settings.name}`,
+    html,
+    text: [...lines, '', ...fillLines(fill), '', `Administration : ${adminLink(publicUrl, settings)}`].join('\n'),
+  };
+}
+
+export type DigestLine = { archer: Archer; depart: Depart; status: EntryStatus };
+
+export function digestMail(settings: Competition, created: DigestLine[], cancelled: DigestLine[], fill: Fill[], publicUrl: string): Mail {
+  const row = (l: DigestLine) => `${plainName(l.archer)} — ${l.archer.club} — ${l.depart.label}${l.status === 'waiting' ? " (liste d'attente)" : ''}`;
+  const section = (title: string, items: DigestLine[]) =>
+    items.length === 0 ? '' : `${paragraph(`<strong>${esc(title)} (${items.length})</strong>`)}${note(items.map((l) => esc(row(l))).join('<br>'))}`;
+  const summary = [
+    created.length && `${created.length} inscription${created.length > 1 ? 's' : ''}`,
+    cancelled.length && `${cancelled.length} désistement${cancelled.length > 1 ? 's' : ''}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const html = layout(settings, publicUrl, {
+    preheader: `Depuis hier : ${summary}.`,
+    heading: 'Récapitulatif des inscriptions',
+    body: [
+      paragraph(`Depuis le dernier récapitulatif : ${esc(summary)}.`),
+      section('Nouvelles inscriptions', created),
+      section('Désistements', cancelled),
+      fill.length > 0 ? `${paragraph('<strong>Remplissage</strong>')}${note(fillLines(fill).map(esc).join('<br>'))}` : '',
+      button(adminLink(publicUrl, settings), "Ouvrir l'administration"),
+      note('Vous recevez cet email car vous êtes indiqué comme organisateur de ce concours dans Greffark.'),
+    ].join(''),
+  });
+  return {
+    to: organizerRecipients(settings),
+    subject: `Récapitulatif : ${summary} — ${settings.name}`,
+    html,
+    text: [
+      `Depuis le dernier récapitulatif : ${summary}.`,
+      '',
+      ...(created.length ? ['Nouvelles inscriptions :', ...created.map((l) => `- ${row(l)}`), ''] : []),
+      ...(cancelled.length ? ['Désistements :', ...cancelled.map((l) => `- ${row(l)}`), ''] : []),
+      'Remplissage :',
+      ...fillLines(fill).map((l) => `- ${l}`),
+      '',
+      `Administration : ${adminLink(publicUrl, settings)}`,
+    ].join('\n'),
   };
 }

@@ -8,6 +8,7 @@ import { createApp } from './app';
 import { AzureBlobBackupStore, scheduleBackups } from './backups';
 import { schema, seed } from './db';
 import { ConsoleMailer, SmtpMailer } from './mailer';
+import { scheduleMails } from './notifications';
 
 const env = (name: string, fallback?: string): string => {
   const value = process.env[name] ?? fallback;
@@ -34,6 +35,8 @@ const oidc = process.env.OIDC_ISSUER
 
 const backups = process.env.BACKUP_URL ? new AzureBlobBackupStore(process.env.BACKUP_URL) : undefined;
 if (backups) scheduleBackups(db, backups);
+const publicUrl = env('PUBLIC_URL', 'http://localhost:3000');
+scheduleMails(db, mailer, publicUrl);
 
 const app = createApp({
   db,
@@ -43,7 +46,7 @@ const app = createApp({
     adminPassword: oidc ? undefined : env('ADMIN_PASSWORD'),
     oidc,
     sessionSecret: env('SESSION_SECRET'),
-    publicUrl: env('PUBLIC_URL', 'http://localhost:3000'),
+    publicUrl,
   },
 });
 

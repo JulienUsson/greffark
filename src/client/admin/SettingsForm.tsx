@@ -45,6 +45,10 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
     shootingStart: s.shootingStart,
     registrationOpen: s.registrationOpen,
     publicList: s.publicList,
+    publicPlan: s.publicPlan,
+    reminderDays: s.reminderDays,
+    notifyMode: s.notifyMode,
+    notifyEmails: s.notifyEmails,
     registrationDeadline: s.registrationDeadline ?? '',
     priceYouth: toEuros(s.priceYouth),
     priceAdult: toEuros(s.priceAdult),
@@ -132,6 +136,54 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
             </Link>
           </span>
         </label>
+        <label className="choice" style={{ marginBottom: 12 }}>
+          <input type="checkbox" checked={form.publicPlan} onChange={(e) => set('publicPlan', e.target.checked)} />
+          <span>
+            <strong>Publier le plan des cibles</strong>{' '}
+            <Link to={`/c/${data.settings.slug}/plan`} className="hint">
+              (chaque archer voit sa cible, aussi sur son lien personnel et dans l'email de rappel)
+            </Link>
+          </span>
+        </label>
+        {form.publicPlan && form.registrationOpen && (
+          <p className="hint" style={{ marginTop: -6 }}>
+            Le plan suit les inscriptions : tant qu'elles sont ouvertes, une cible peut encore changer. Publiez-le plutôt à la clôture.
+          </p>
+        )}
+        <div className="grid-2">
+          <label className="field">
+            <span>Email de rappel aux inscrits</span>
+            <select value={form.reminderDays} onChange={(e) => set('reminderDays', Number(e.target.value))}>
+              <option value={0}>Pas de rappel</option>
+              {[1, 2, 3, 5, 7].map((n) => (
+                <option key={n} value={n}>
+                  {n} jour{n > 1 ? 's' : ''} avant leur premier départ
+                </option>
+              ))}
+            </select>
+            <span className="hint">Horaires du greffe, lieu, montant à régler et lien pour se désister. Envoyé à partir de 9 h.</span>
+          </label>
+          <label className="field">
+            <span>Prévenir les organisateurs</span>
+            <select value={form.notifyMode} onChange={(e) => set('notifyMode', e.target.value as typeof form.notifyMode)}>
+              <option value="off">Non</option>
+              <option value="each">À chaque inscription ou désistement</option>
+              <option value="daily">Un récapitulatif par jour (vers 8 h)</option>
+            </select>
+          </label>
+          {form.notifyMode !== 'off' && (
+            <label className="field span-2">
+              <span>Adresses des organisateurs</span>
+              <input
+                type="text"
+                value={form.notifyEmails}
+                placeholder={form.contactEmail ? `par défaut : ${form.contactEmail}` : 'ex : president@club.fr, secretaire@club.fr'}
+                onChange={(e) => set('notifyEmails', e.target.value)}
+              />
+              <span className="hint">Séparées par des virgules. Vide : l'email de contact du concours.</span>
+            </label>
+          )}
+        </div>
         <div className="grid-2">
           {text('organizer', 'Club organisateur', "ex : Ar'Club Land")}
           {text('name', 'Intitulé du concours', 'ex : Compétition 2x18m + CRJ')}

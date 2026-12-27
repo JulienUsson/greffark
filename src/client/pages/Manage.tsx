@@ -79,6 +79,7 @@ export function Manage() {
             <div key={e.departId} className="depart" style={{ cursor: 'default' }}>
               <span className="label" style={{ gridColumn: '1 / 3' }}>
                 {e.label} <StatusPill status={e.status} />
+                {e.target && <span className="pill target-pill">Cible {e.target}</span>}
               </span>
               <span className="status" style={{ gridColumn: '1 / 3' }}>
                 <button className="danger small" disabled={busy !== undefined} onClick={() => act(e.departId, 'DELETE')}>
