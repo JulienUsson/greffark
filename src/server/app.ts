@@ -64,32 +64,40 @@ const registrationSchema = z
   })
   .refine((r) => new Set(r.archers.map((a) => normalizeLicence(a.licence))).size === r.archers.length, { message: 'La même licence apparaît deux fois' });
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  location: z.string().trim().max(200),
-  dates: z.string().trim().max(200),
-  info: z.string().trim().max(4000),
-  registrationOpen: z.boolean(),
-  priceYouth: z.number().int().min(0).nullable(),
-  priceAdult: z.number().int().min(0).nullable(),
-  priceBeginner: z.number().int().min(0).nullable(),
-  organizer: z.string().trim().max(200),
-  coordinates: z.string().trim().max(100),
-  referees: z.string().trim().max(300),
-  highlight: z.string().trim().max(1000),
-  registrationDeadline: z.iso.date().nullable(),
-  shootingStart: z.string().trim().max(200),
-  payments: z.string().trim().max(200),
-  rewards: z.string().trim().max(4000),
-  teams: z.string().trim().max(1000),
-  excludedCategories: z.string().trim().max(200),
-  closing: z.string().trim().max(500),
-  slug: z
-    .string()
-    .trim()
-    .max(60)
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'lettres minuscules, chiffres et tirets uniquement'),
-});
+const settingsSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    startDate: z.iso.date().nullable(),
+    endDate: z.iso.date().nullable(),
+    venue: z.string().trim().max(200),
+    address: z.string().trim().max(300),
+    mentions: z.string().trim().max(200),
+    contactName: z.string().trim().max(200),
+    contactPhone: z.string().trim().max(50),
+    contactEmail: z.union([z.literal(''), z.email()]),
+    info: z.string().trim().max(4000),
+    registrationOpen: z.boolean(),
+    priceYouth: z.number().int().min(0).nullable(),
+    priceAdult: z.number().int().min(0).nullable(),
+    priceBeginner: z.number().int().min(0).nullable(),
+    organizer: z.string().trim().max(200),
+    coordinates: z.string().trim().max(100),
+    referees: z.string().trim().max(300),
+    highlight: z.string().trim().max(1000),
+    registrationDeadline: z.iso.date().nullable(),
+    shootingStart: z.string().trim().max(200),
+    payments: z.string().trim().max(200),
+    rewards: z.string().trim().max(4000),
+    teams: z.string().trim().max(1000),
+    excludedCategories: z.string().trim().max(200),
+    closing: z.string().trim().max(500),
+    slug: z
+      .string()
+      .trim()
+      .max(60)
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'lettres minuscules, chiffres et tirets uniquement'),
+  })
+  .refine((s) => !s.startDate || !s.endDate || s.endDate >= s.startDate, { path: ['endDate'], message: 'le dernier jour est avant le premier' });
 
 const departSchema = z.object({
   label: z.string().trim().min(1).max(100),
@@ -99,6 +107,8 @@ const departSchema = z.object({
   greffe: z.string().trim().max(50).default(''),
   warmup: z.string().trim().max(50).default(''),
   results: z.string().trim().max(50).default(''),
+  finish: z.string().trim().max(50).default(''),
+  rhythm: z.string().trim().max(20).default(''),
 });
 
 const assetSchema = z.object({
@@ -260,8 +270,10 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
   const summary = (c: Competition) => ({
     slug: c.slug,
     name: c.name,
-    dates: c.dates,
-    location: c.location,
+    startDate: c.startDate,
+    endDate: c.endDate,
+    venue: c.venue,
+    address: c.address,
     registrationOpen: isOpen(c),
     registrationDeadline: c.registrationDeadline,
   });
@@ -303,6 +315,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
       competitions: await Promise.all(
         list
           .filter((x) => !x.archivedAt)
+          .sort((a, b) => (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999'))
           .map(async (x) => ({
             ...summary(x),
             departs: (await departSummaries(db, x.id)).map((d) => ({ label: d.label, confirmed: d.confirmed, capacity: d.buttes * ARCHERS_PER_BUTTE })),
@@ -323,8 +336,14 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
       stats: s.archivedAt ? s.stats : null,
       settings: {
         name: s.name,
-        location: s.location,
-        dates: s.dates,
+        startDate: s.startDate,
+        endDate: s.endDate,
+        venue: s.venue,
+        address: s.address,
+        mentions: s.mentions,
+        contactName: s.contactName,
+        contactPhone: s.contactPhone,
+        contactEmail: s.contactEmail,
         info: s.info,
         registrationOpen: isOpen(s),
         prices: { youth: s.priceYouth, adult: s.priceAdult, beginner: s.priceBeginner },
@@ -341,7 +360,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
         closing: s.closing,
         licenceLookup: !s.archivedAt && (await licenseesImportedAt()) !== null,
       },
-      departs: (await departSummaries(db, s.id)).map(({ id, label, remaining, confirmed, waiting, buttes, day, greffe, warmup, results }) => ({
+      departs: (await departSummaries(db, s.id)).map(({ id, label, remaining, confirmed, waiting, buttes, day, greffe, warmup, results, finish, rhythm }) => ({
         id,
         label,
         remaining,
@@ -352,6 +371,8 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
         greffe,
         warmup,
         results,
+        finish,
+        rhythm,
       })),
       assets: await db
         .select({ id: assets.id, kind: assets.kind, position: assets.position })
@@ -509,7 +530,7 @@ export function createApp({ db, mailer, config }: { db: Db; mailer: Mailer; conf
         const fields = source ? (({ id: _id, slug: _slug, createdAt: _c, archivedAt: _a, stats: _s, ...rest }) => rest)(source) : {};
         const [competition] = await tx
           .insert(competitions)
-          .values({ ...fields, name, slug, dates: '', registrationDeadline: null, registrationOpen: false })
+          .values({ ...fields, name, slug, startDate: null, endDate: null, registrationDeadline: null, registrationOpen: false })
           .returning();
         const id = competition!.id;
         if (source) {
