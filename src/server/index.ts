@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { createApp } from './app';
 import { AzureBlobBackupStore, managedIdentityToken, scheduleBackups } from './backups';
 import { schema, seed } from './db';
+import { backupAlerts } from './health';
 import { ConsoleMailer, SmtpMailer } from './mailer';
 import { scheduleMails } from './notifications';
 
@@ -33,9 +34,10 @@ const oidc = process.env.OIDC_ISSUER
     }
   : undefined;
 
-const backups = process.env.BACKUP_URL ? new AzureBlobBackupStore(process.env.BACKUP_URL, managedIdentityToken()) : undefined;
-if (backups) scheduleBackups(db, backups);
 const publicUrl = env('PUBLIC_URL', 'http://localhost:3000');
+const backups = process.env.BACKUP_URL ? new AzureBlobBackupStore(process.env.BACKUP_URL, managedIdentityToken()) : undefined;
+const alertEmails = (process.env.ALERT_EMAILS ?? process.env.ADMIN_EMAILS ?? '').split(',');
+if (backups) scheduleBackups(db, backups, console.log, backupAlerts(mailer, alertEmails, publicUrl));
 scheduleMails(db, mailer, publicUrl);
 
 const app = createApp({

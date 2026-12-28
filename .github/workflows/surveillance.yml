@@ -1,0 +1,48 @@
+name: Surveillance
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: surveillance
+  cancel-in-progress: false
+
+jobs:
+  sante:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: infra/terraform.tfvars
+          sparse-checkout-cone-mode: false
+      - name: Vérifier le site
+        run: |
+          paused=$(sed -nE 's/^paused *= *(true|false).*/\1/p' infra/terraform.tfvars)
+          domain=$(sed -nE 's/^domain *= *"([^"]+)".*/\1/p' infra/terraform.tfvars)
+          if [ "$paused" = "true" ] || [ -z "$domain" ]; then
+            echo "Infrastructure en pause : rien à vérifier."
+            exit 0
+          fi
+          url="https://$domain/api/health"
+          for attempt in 1 2 3; do
+            code=$(curl -s -o health.json -w '%{http_code}' --max-time 30 "$url" || echo 000)
+            status=$(jq -r '.status // empty' health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && [ "$status" = "ok" ]; then
+              echo "Greffark répond : $(cat health.json)"
+              exit 0
+            fi
+            echo "Tentative $attempt : HTTP $code, $(cat health.json 2>/dev/null | head -c 500)"
+            sleep 60
+          done
+          if [ "$code" = "200" ] && [ "$status" = "degraded" ]; then
+            echo "::error::Greffark répond, mais la dernière sauvegarde a plus de 26 h ou le stockage des sauvegardes est injoignable."
+          else
+            echo "::error::Greffark ne répond pas correctement sur $url (HTTP $code)."
+          fi
+          exit 1

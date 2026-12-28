@@ -108,6 +108,7 @@ Les migrations sont appliquées automatiquement au démarrage du serveur.
 | `SMTP_URL` | Serveur d'envoi, ex. `smtps://utilisateur:motdepasse@smtp.example.org:465` |
 | `MAIL_FROM` | Expéditeur des emails, ex. `Concours <inscriptions@monclub.fr>` |
 | `BACKUP_URL` | Conteneur Azure Blob des sauvegardes : `https://<compte>.blob.core.windows.net/sauvegardes`. Sur Azure, l'accès passe par l'identité managée de l'application (`AZURE_CLIENT_ID`) ; ailleurs, ajouter une signature d'accès (SAS) : `…/sauvegardes?sv=…`. Sans elle, pas de sauvegarde automatique, mais l'export et l'import d'un fichier restent possibles |
+| `ALERT_EMAILS` | Adresses prévenues par email quand la sauvegarde automatique échoue, séparées par des virgules. Par défaut, celles de `ADMIN_EMAILS` |
 | `PORT` | Port d'écoute (3000 par défaut) |
 
 ## Connexion à l'administration avec Microsoft Entra ID
@@ -272,6 +273,12 @@ Dans l'administration, la carte « Sauvegardes » permet de :
 Une sauvegarde plus ancienne que le code se restaure : les colonnes ajoutées depuis prennent leur valeur par défaut, celles supprimées sont ignorées.
 
 L'application accède au stockage par son identité managée, avec le rôle Storage Blob Data Contributor sur ce seul conteneur ; les clés du compte de stockage sont désactivées. La base PostgreSQL garde en plus ses propres sauvegardes Azure de 7 jours, mais elles disparaissent avec le serveur lors d'une pause.
+
+## Surveillance
+
+- `GET /api/health` répond `{"status": "ok" | "degraded" | "down", "database": …, "backup": {"configured", "ok", "lastAt"}}` : `down` (HTTP 503) si la base est injoignable, `degraded` si la dernière sauvegarde a plus de 26 h ou si le stockage des sauvegardes ne répond pas. Il ne donne aucune donnée d'inscription.
+- Le workflow GitHub Actions « Surveillance » l'appelle toutes les 15 minutes (trois essais à une minute d'intervalle) et échoue si le site ne répond pas `ok`. GitHub envoie alors un email à la personne qui a modifié le workflow en dernier (réglable dans Settings ⇒ Notifications ⇒ Actions). Il ne fait rien quand `paused = true` dans `infra/terraform.tfvars`, et se lance aussi à la main depuis l'onglet Actions. GitHub désactive les workflows planifiés d'un dépôt public sans activité depuis 60 jours : il suffit de le réactiver dans l'onglet Actions.
+- L'application envoie elle-même un email aux adresses de `ALERT_EMAILS` (par défaut celles de `ADMIN_EMAILS`) quand la sauvegarde automatique échoue, au plus une fois par jour tant que la panne dure, puis un email quand elle fonctionne à nouveau.
 
 ## Greffe
 
