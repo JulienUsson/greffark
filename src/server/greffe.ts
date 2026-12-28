@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import { priceFor } from '../shared/categories';
 import { finance, FREE_METHOD, type Finance, type FinanceEntry, type PaymentMethod } from '../shared/greffe';
@@ -8,8 +7,6 @@ import type { Db } from './db';
 import { archers, departs, entries, licensees, type Archer, type Competition, type Entry, type Licensee } from './db/schema';
 import { pricesOf } from './emails';
 import { archerFace, competitionTargets, HttpError } from './registrations';
-
-export const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export type GreffeFfta = LicenceCheck & { lastName?: string; firstName?: string; club?: string; birthYear?: number | null; ageCategory?: string | null };
 
@@ -85,7 +82,6 @@ export async function greffeData(db: Db, competition: Competition) {
     departs: list.map((d) => ({ id: d.id, label: d.label, day: d.day })),
     archers: [...seen.values()].map((a) => ({
       id: a.id,
-      tokenHash: tokenHash(a.token),
       licence: a.licence,
       lastName: a.lastName,
       firstName: a.firstName,
@@ -160,10 +156,4 @@ export async function applyGreffeOps(db: Db, competition: Competition, ops: Gref
     applied++;
   }
   return { applied, ignored };
-}
-
-export async function scanToken(db: Db, token: string) {
-  const [archer] = await db.select({ id: archers.id, competitionId: archers.competitionId }).from(archers).where(eq(archers.token, token));
-  if (!archer) throw new HttpError(404, 'QR code inconnu : cette inscription a peut-être été supprimée');
-  return { competitionId: archer.competitionId, archerId: archer.id };
 }

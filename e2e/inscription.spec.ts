@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { newCompetition } from './helpers';
 
-test('un archer s’inscrit, retrouve sa page avec son QR code et ajoute un départ', async ({ page, request }) => {
+test('un archer s’inscrit, retrouve sa page et ajoute un départ', async ({ page, request }) => {
   const competition = await newCompetition(request);
   await page.goto(`/c/${competition.slug}`);
   await page.getByLabel('N° de licence', { exact: true }).fill('123456A');
@@ -20,9 +20,6 @@ test('un archer s’inscrit, retrouve sa page avec son QR code et ajoute un dép
   await expect(page).toHaveURL(/\/inscription\/[^/?]+\?nouveau=1/);
   await expect(page.getByText('Inscription enregistrée')).toBeVisible();
   await expect(page.getByText('Arrivée vers 9 h')).toBeVisible();
-  const qr = page.getByAltText('QR code à présenter au greffe');
-  await expect(qr).toBeVisible();
-  await expect.poll(() => qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 
   await page.locator('.depart', { hasText: competition.departs[1]!.label }).getByRole('button', { name: "M'inscrire" }).click();
   await expect(page.locator('.departs').first()).toContainText(competition.departs[1]!.label);

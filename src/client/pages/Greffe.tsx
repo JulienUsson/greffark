@@ -1,30 +1,39 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { FACE_LABELS, findAgeCategory } from '../../shared/categories';
 import { FREE_METHOD, paymentLabel, type PaymentMethod } from '../../shared/greffe';
 import { parisToday } from '../../shared/mandat';
 import { formatPrice } from '../api';
 import { Brand } from '../components';
 import { FinanceSummary } from '../greffe/FinanceSummary';
-import { Scanner, scannerAvailable } from '../greffe/Scanner';
-import { cachedCompetitions, sha256, useGreffe, type GreffeArcher, type GreffeData, type GreffeEntry } from '../greffe/store';
+import { useGreffe, type GreffeArcher, type GreffeData, type GreffeEntry } from '../greffe/store';
 
 const fold = (s: string) =>
   s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+const terms = (query: string) => query.split(/\s+/).map(fold).filter(Boolean);
+
+const matches = (archer: GreffeArcher, words: string[]) => {
+  const fields = [archer.lastName, archer.firstName, archer.club, archer.licence, `${archer.lastName}${archer.firstName}`].map(fold);
+  return words.every((w) => fields.some((f) => f.includes(w)));
+};
 
 export function Greffe() {
   const { id } = useParams();
   const greffe = useGreffe(Number(id));
-  const [search, setSearch] = useSearchParams();
-  const highlighted = search.get('archer');
   const [departId, setDepartId] = useState<number>();
   const [query, setQuery] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState<string>();
+  const [todo, setTodo] = useState(false);
   const [showFinance, setShowFinance] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const nextArcher = () => {
+    setQuery('');
+    searchInput.current?.focus();
+  };
   const data = greffe.data;
 
   useEffect(() => {
@@ -32,19 +41,6 @@ export function Greffe() {
     const today = parisToday();
     setDepartId((data.departs.find((d) => d.day === today) ?? data.departs[0])?.id);
   }, [data, departId]);
-
-  useEffect(() => {
-    if (!data || !highlighted) return;
-    const mine = data.entries.filter((e) => e.archerId === highlighted && e.status === 'confirmed');
-    if (mine.length > 0 && !mine.some((e) => e.departId === departId)) {
-      const today = parisToday();
-      const preferred = mine.find((e) => data.departs.find((d) => d.id === e.departId)?.day === today) ?? mine[0]!;
-      setDepartId(preferred.departId);
-    }
-    setQuery('');
-    const timer = window.setTimeout(() => document.getElementById(`archer-${highlighted}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 100);
-    return () => window.clearTimeout(timer);
-  }, [highlighted, data?.entries.length]);
 
   const archers = useMemo(() => new Map(data?.archers.map((a) => [a.id, a])), [data]);
 
@@ -65,29 +61,24 @@ export function Greffe() {
     );
   }
 
+  const words = terms(query);
+  const inDepart = new Set(data.entries.filter((e) => e.departId === departId).map((e) => e.archerId));
+  const firstWord = words[0] ?? '';
   const list = data.entries
-    .filter((e) => e.departId === departId)
+    .filter((e) => (words.length === 0 ? e.departId === departId : e.departId === departId || !inDepart.has(e.archerId)))
+    .filter((e) => !todo || (e.status === 'confirmed' && e.presentAt === null))
     .map((e) => ({ entry: e, archer: archers.get(e.archerId)! }))
-    .filter(({ archer }) => {
-      if (!query) return true;
-      const q = fold(query);
-      return [archer.lastName, archer.firstName, archer.club, archer.licence].some((v) => fold(v).includes(q));
-    })
-    .sort((a, b) => a.archer.lastName.localeCompare(b.archer.lastName, 'fr') || a.archer.firstName.localeCompare(b.archer.firstName, 'fr'));
+    .filter(({ archer }) => words.length === 0 || matches(archer, words))
+    .sort(
+      (a, b) =>
+        Number(b.entry.departId === departId) - Number(a.entry.departId === departId) ||
+        Number(fold(b.archer.lastName).startsWith(firstWord)) - Number(fold(a.archer.lastName).startsWith(firstWord)) ||
+        a.archer.lastName.localeCompare(b.archer.lastName, 'fr') ||
+        a.archer.firstName.localeCompare(b.archer.firstName, 'fr'),
+    );
+  const single = words.length > 0 && new Set(list.map((r) => r.archer.id)).size === 1 ? list[0]!.archer.id : undefined;
   const depart = data.finance.departs.find((d) => d.departId === departId);
-
-  const onScan = async (text: string) => {
-    setScanning(false);
-    const token = text.match(/\/greffe\/([^/?#\s]+)/)?.[1] ?? text.trim();
-    const hash = await sha256(token);
-    const archer = data.archers.find((a) => a.tokenHash === hash);
-    if (!archer) {
-      setScanError("Ce QR code ne correspond à aucun archer inscrit à ce concours.");
-      return;
-    }
-    setScanError(undefined);
-    setSearch({ archer: archer.id });
-  };
+  const toPoint = data.entries.filter((e) => e.departId === departId && e.status === 'confirmed' && e.presentAt === null).length;
 
   return (
     <main className="page wide greffe">
@@ -128,27 +119,38 @@ export function Greffe() {
       )}
       <div className="greffe-search">
         <input
+          ref={searchInput}
           type="search"
-          placeholder="Nom, club ou licence…"
+          aria-label="Rechercher un archer"
+          placeholder="Nom, prénom, club ou licence… (ex : dur pa)"
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (highlighted) setSearch({});
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setQuery('');
           }}
           autoFocus
+          autoComplete="off"
+          spellCheck={false}
         />
-        {scannerAvailable() && (
-          <button className="secondary" onClick={() => setScanning(true)}>
-            Scanner un QR code
-          </button>
-        )}
+        <button className={todo ? '' : 'secondary'} aria-pressed={todo} onClick={() => setTodo(!todo)}>
+          À pointer ({toPoint})
+        </button>
       </div>
-      {scanError && <div className="alert error">{scanError}</div>}
-      {scanning && <Scanner onResult={onScan} onClose={() => setScanning(false)} />}
       <div className="greffe-list">
-        {list.length === 0 && <p>{query ? 'Aucun archer ne correspond à la recherche sur ce départ.' : 'Aucun archer inscrit sur ce départ.'}</p>}
+        {list.length === 0 && (
+          <p>{words.length > 0 ? 'Aucun archer ne correspond à la recherche.' : todo ? 'Tout le monde est pointé sur ce départ.' : 'Aucun archer inscrit sur ce départ.'}</p>
+        )}
         {list.map(({ entry, archer }) => (
-          <GreffeRow key={entry.id} data={data} entry={entry} archer={archer} highlighted={archer.id === highlighted} greffe={greffe} />
+          <GreffeRow
+            key={entry.id}
+            data={data}
+            entry={entry}
+            archer={archer}
+            highlighted={archer.id === single}
+            otherDepart={entry.departId === departId ? undefined : data.departs.find((d) => d.id === entry.departId)?.label}
+            onDone={words.length > 0 ? nextArcher : undefined}
+            greffe={greffe}
+          />
         ))}
       </div>
       <div className="card no-print">
@@ -170,7 +172,23 @@ export function Greffe() {
 
 type Greffe = ReturnType<typeof useGreffe>;
 
-function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeData; entry: GreffeEntry; archer: GreffeArcher; highlighted: boolean; greffe: Greffe }) {
+function GreffeRow({
+  data,
+  entry,
+  archer,
+  highlighted,
+  otherDepart,
+  onDone,
+  greffe,
+}: {
+  data: GreffeData;
+  entry: GreffeEntry;
+  archer: GreffeArcher;
+  highlighted: boolean;
+  otherDepart?: string;
+  onDone?: () => void;
+  greffe: Greffe;
+}) {
   const [paying, setPaying] = useState(false);
   const [checking, setChecking] = useState(highlighted);
   useEffect(() => {
@@ -189,6 +207,7 @@ function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeD
         <strong>
           {archer.lastName.toUpperCase()} {archer.firstName}
         </strong>
+        {otherDepart && <span className="pill offer">{otherDepart}</span>}
         {entry.target && <span className="pill target-pill">Cible {entry.target}</span>}
         {cancelled && <span className="pill warn">Annulé après paiement : à rembourser ?</span>}
         {archer.ffta && <FftaPill state={archer.ffta.state} />}
@@ -203,7 +222,14 @@ function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeD
           Licence
         </button>
         {!cancelled && (
-          <button className={present ? 'ok' : 'secondary'} aria-pressed={present} onClick={() => greffe.setPresent(entry.id, !present)}>
+          <button
+            className={present ? 'ok' : 'secondary'}
+            aria-pressed={present}
+            onClick={() => {
+              greffe.setPresent(entry.id, !present);
+              if (!present && entry.paymentMethod) onDone?.();
+            }}
+          >
             {present ? '✓ Présent' : 'Pointer présent'}
           </button>
         )}
@@ -265,6 +291,7 @@ function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeD
                 onClick={() => {
                   greffe.pay([entry.id, ...alsoPay], m, present ? undefined : entry.id);
                   setPaying(false);
+                  onDone?.();
                 }}
               >
                 {paymentLabel(m)}
@@ -309,55 +336,6 @@ function LoginNeeded({ id, pending = 0 }: { id: string; pending?: number }) {
       </a>{' '}
       (dans un nouvel onglet), puis revenez ici.
     </div>
-  );
-}
-
-export function GreffeScan() {
-  const { token } = useParams();
-  const navigate = useNavigate();
-  const [state, setState] = useState<'looking' | 'public' | 'unknown'>('looking');
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const hash = await sha256(token!);
-      for (const data of cachedCompetitions()) {
-        const archer = data.archers.find((a) => a.tokenHash === hash);
-        if (archer) {
-          navigate(`/admin/${data.competition.id}/greffe?archer=${archer.id}`, { replace: true });
-          return;
-        }
-      }
-      try {
-        const res = await fetch(`/api/admin/greffe/scan/${encodeURIComponent(token!)}`, { credentials: 'same-origin' });
-        if (res.ok) {
-          const { competitionId, archerId } = (await res.json()) as { competitionId: number; archerId: string };
-          navigate(`/admin/${competitionId}/greffe?archer=${archerId}`, { replace: true });
-          return;
-        }
-        if (alive) setState(res.status === 404 ? 'unknown' : 'public');
-      } catch {
-        if (alive) setState('public');
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [token]);
-  return (
-    <main className="page">
-      <Brand />
-      {state === 'looking' && <p>Recherche de l'inscription…</p>}
-      {state === 'public' && (
-        <div className="card">
-          <h1>QR code du greffe</h1>
-          <p>Ce QR code est à présenter au greffe du concours à votre arrivée : il permet de vous pointer et d'enregistrer votre paiement.</p>
-          <Link className="button" to={`/inscription/${token}`}>
-            Voir mon inscription
-          </Link>
-        </div>
-      )}
-      {state === 'unknown' && <div className="alert error">Ce QR code ne correspond à aucune inscription : elle a peut-être été supprimée.</div>}
-    </main>
   );
 }
 

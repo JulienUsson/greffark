@@ -6,7 +6,6 @@ import { ApiError, api } from '../api';
 
 export type GreffeArcher = {
   id: string;
-  tokenHash: string;
   licence: string;
   lastName: string;
   firstName: string;
@@ -106,11 +105,6 @@ export function clearGreffeCache() {
     if (key?.startsWith(PREFIX) || key?.startsWith(OUTBOX)) keys.push(key);
   }
   for (const key of keys) localStorage.removeItem(key);
-}
-
-export async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function applyOp(data: GreffeData, op: GreffeOp): GreffeData {

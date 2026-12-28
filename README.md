@@ -22,7 +22,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Saisie en série dans l'administration : tableau ligne par ligne (la licence suffit quand la base FFTA est importée), collage depuis un tableur ou import d'un CSV, par exemple l'export des réponses du Google Form. Les colonnes sont reconnues par leur en-tête (licence, nom, prénom, sexe, club, arme, catégorie, départs, email, téléphone, trispot) ; les anciennes catégories (cadet, vétéran…) et les codes du type `S1HCL` sont compris. Chaque ligne est enregistrée séparément et les lignes en erreur restent à corriger.
 - Ajout manuel d'archers depuis l'administration (inscription par téléphone ou sur place) : email facultatif, toutes catégories, même inscriptions fermées, avec option pour inscrire sur un départ complet. Une licence déjà inscrite reçoit les départs ajoutés.
 - Base des licenciés FFTA facultative : le formulaire se complète à partir de la licence et du nom, et la liste des inscrits signale les licences à contrôler.
-- Mode greffe le jour du concours (`/admin/<id>/greffe`) : pointage, encaissement, QR code des archers, bilan financier, utilisable hors ligne (voir [Greffe](#greffe)).
+- Mode greffe le jour du concours (`/admin/<id>/greffe`) : pointage, encaissement, recherche rapide des archers, bilan financier, utilisable hors ligne (voir [Greffe](#greffe)).
 - Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, archivage après le concours.
 
 ## Règles de placement
@@ -93,7 +93,7 @@ npm run db:generate # nouvelle migration après une modification de src/server/d
 
 Les migrations sont appliquées automatiquement au démarrage du serveur.
 
-Tests dans le navigateur (Playwright, dossier `e2e/`) : inscription depuis le formulaire avec la page personnelle et son QR code, greffe avec pointage et paiements hors ligne puis synchronisation, liste d'attente avec confirmation de la place, édition manuelle du plan et avertissements. Ils démarrent le serveur construit (`npm run build`) sur le port 3100 avec une base Postgres **vidée à chaque lancement** (`E2E_DATABASE_URL`, par défaut `postgres://postgres:postgres@127.0.0.1:5432/greffark_e2e`) : ne jamais la pointer vers une vraie base.
+Tests dans le navigateur (Playwright, dossier `e2e/`) : inscription depuis le formulaire avec la page personnelle, greffe avec recherche, pointage et paiements hors ligne puis synchronisation, liste d'attente avec confirmation de la place, édition manuelle du plan et avertissements. Ils démarrent le serveur construit (`npm run build`) sur le port 3100 avec une base Postgres **vidée à chaque lancement** (`E2E_DATABASE_URL`, par défaut `postgres://postgres:postgres@127.0.0.1:5432/greffark_e2e`) : ne jamais la pointer vers une vraie base.
 
 ```sh
 npx playwright install chromium
@@ -152,7 +152,7 @@ Ensuite :
 - **Formulaire** : la licence et le nom se saisissent en premier ; dès qu'ils correspondent, le prénom, le sexe, le club et la catégorie se complètent. Les champs remplis depuis la base sont verrouillés, un bouton « Corriger » les déverrouille, et la catégorie reste modifiable (surclassement). Dans l'administration, « Ajouter un archer » se complète de la même façon avec la licence seule. La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
 - **Inscrits** : chaque licence porte un badge « Licence vérifiée », « Licence inconnue », « Nom différent » ou « Licence non valide » (licence que la FFTA ne signale pas comme valide pour concourir), et la catégorie FFTA quand elle diffère de celle choisie (sauf débutant et découverte).
 - **Recherche des licenciés** (administration seulement) : « Rechercher un licencié » sur la carte de la base, et « Retrouver une licence dans la base FFTA » dans « Ajouter un archer » pour un archer qui n'a pas son numéro. On cherche par nom (accents et espaces ignorés) ou début de licence, et on filtre par prénom, club, sexe, catégorie de la saison et licence valide ou non. « Choisir » reporte la licence dans le formulaire, qui se complète.
-- **Greffe** : chaque archer porte le même badge, et le bouton « Licence » ouvre un encadré avec la licence, le nom, l'année de naissance, le club et la catégorie connus de la FFTA. Il s'ouvre tout seul quand on scanne le QR code de l'archer : on le compare à la licence avec photo qu'il présente (application ou attestation FFTA). La base FFTA ne contient pas de photo, et Greffark n'en stocke pas.
+- **Greffe** : chaque archer porte le même badge, et le bouton « Licence » ouvre un encadré avec la licence, le nom, l'année de naissance, le club et la catégorie connus de la FFTA. Il s'ouvre tout seul quand la recherche ne trouve plus qu'un archer : on le compare à la licence avec photo qu'il présente (application ou attestation FFTA). La base FFTA ne contient pas de photo, et Greffark n'en stocke pas.
 
 Protection des données :
 
@@ -297,12 +297,11 @@ L'application accède au stockage par son identité managée, avec le rôle Stor
 
 Le bouton « Greffe » de l'administration ouvre une page pensée pour une tablette ou un téléphone au greffe :
 
-- un onglet par départ (celui du jour est ouvert d'abord), avec une recherche par nom, club ou licence ;
+- un onglet par départ (celui du jour est ouvert d'abord) ;
+- la recherche, toujours en haut de l'écran et prête à la saisie : nom, prénom, club ou licence, sans se soucier des accents ni des majuscules, et avec plusieurs débuts de mots (« dur pa » trouve DURAND Paul). Elle cherche d'abord sur le départ ouvert, puis sur les autres départs pour un archer qui s'est trompé de départ (le départ est alors affiché). Quand il ne reste qu'un archer, il est mis en avant avec son encadré « Licence ». Échap vide la recherche ; après un encaissement, elle se vide et reprend la main pour l'archer suivant. « À pointer » n'affiche que les archers pas encore pointés du départ ;
 - « Pointer présent » et « Encaisser » sur chaque archer : le montant est le tarif de sa catégorie, et le moyen de paiement est choisi parmi ceux du mandat, plus « Offert » (0 €). Encaisser propose aussi les autres départs non payés de l'archer et le pointe présent ;
 - en haut du départ : présents, encaissé, reste à encaisser sur les présents, absents ;
 - le bilan financier du concours (attendu, encaissé par moyen de paiement et par départ, reste à encaisser) et le récapitulatif CSV pour le trésorier, aussi dans le tableau de bord et les exports. À l'archivage, les totaux sont gardés dans l'historique de l'administration, sans être publiés.
-
-Chaque archer inscrit a un QR code, sur sa page personnelle et dans les emails de confirmation et de rappel. Scanné avec l'appareil photo d'un téléphone connecté à l'administration, il ouvre directement l'archer dans le greffe ; sur Android (Chrome), le bouton « Scanner un QR code » le lit sans quitter la page. Pour quelqu'un qui n'est pas connecté à l'administration, il mène seulement vers la page de l'inscription.
 
 Hors ligne : une fois le greffe ouvert en ligne sur un appareil, la page et les données des inscrits restent disponibles sans réseau (service worker et stockage du navigateur). Le pointage et les paiements faits hors ligne sont gardés sur l'appareil et envoyés dès que le réseau revient ; le badge en haut indique les actions en attente. Plusieurs appareils peuvent tenir le greffe en même temps : pour chaque archer, la dernière action faite l'emporte. La déconnexion de l'administration efface ces données de l'appareil (après confirmation s'il reste des actions non envoyées).
 

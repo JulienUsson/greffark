@@ -3,7 +3,6 @@ import { PGlite } from '@electric-sql/pglite';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app';
@@ -1215,7 +1214,6 @@ describe('greffe', () => {
     expect(data.entries).toHaveLength(3);
     const adultArcher = data.archers.find((a: { lastName: string }) => a.lastName === 'Adulte');
     expect(adultArcher.price).toBe(1000);
-    expect(adultArcher.tokenHash).toBe(createHash('sha256').update(adult.token).digest('hex'));
     expect(JSON.stringify(data)).not.toContain(adult.token);
     const [first, second] = data.entries.filter((e: { archerId: string }) => e.archerId === adultArcher.id);
     const young = data.entries.find((e: { archerId: string }) => e.archerId !== adultArcher.id);
@@ -1253,20 +1251,11 @@ describe('greffe', () => {
     expect((await app.request(`${A()}/greffe/sync`, json('POST', { ops: [] }))).status).toBe(401);
   });
 
-  it('retrouve un archer depuis son QR code et sert le QR code en PNG et SVG', async () => {
+  it('ne sert plus de QR code et n’en met plus dans les emails', async () => {
     const reg = await (await register()).json();
-    const cookie = await adminCookie();
-    const png = await app.request(`/api/registrations/${reg.token}/qr.png`);
-    expect(png.headers.get('content-type')).toBe('image/png');
-    expect(png.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
-    expect(new Uint8Array(await png.arrayBuffer()).slice(1, 4)).toEqual(new TextEncoder().encode('PNG'));
-    expect(await (await app.request(`/api/registrations/${reg.token}/qr.svg`)).text()).toContain('<svg');
-    expect((await app.request('/api/registrations/inconnu/qr.png')).status).toBe(404);
-    const scan = await (await app.request(`/api/admin/greffe/scan/${reg.token}`, { headers: { Cookie: cookie } })).json();
-    const archer = (await db.select().from(schema.archers))[0]!;
-    expect(scan).toEqual({ competitionId, archerId: archer.id });
-    expect((await app.request(`/api/admin/greffe/scan/${reg.token}`)).status).toBe(401);
-    expect(mailer.sent[0]!.html).toContain(`https://inscriptions.example.org/api/registrations/${reg.token}/qr.png`);
+    expect((await app.request(`/api/registrations/${reg.token}/qr.png`)).status).toBe(404);
+    expect(mailer.sent[0]!.html).not.toContain('qr.png');
+    expect(JSON.stringify(await (await app.request(`${A()}/greffe`, { headers: { Cookie: await adminCookie() } })).json())).not.toContain(reg.token);
   });
 
   it('garde le bilan financier à l’archivage sans le publier dans l’historique', async () => {

@@ -72,15 +72,6 @@ export function Manage() {
         </p>
         <CommentEditor token={token!} comment={me.comment} editable={me.editable} onSaved={(comment) => reg.setData({ ...me, comment })} />
       </div>
-      {confirmed > 0 && (
-        <div className="card greffe-qr">
-          <img src={`/api/registrations/${token}/qr.svg`} width={180} height={180} alt="QR code à présenter au greffe" />
-          <div>
-            <h2>Au greffe</h2>
-            <p>Présentez ce QR code à votre arrivée (sur votre téléphone ou imprimé) : il vous pointe et enregistre votre paiement plus vite.</p>
-          </div>
-        </div>
-      )}
       <div className="card">
         <h2>Vos départs</h2>
         {active.length === 0 && <p>Vous n'êtes inscrit à aucun départ.</p>}
