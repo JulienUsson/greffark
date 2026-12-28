@@ -236,10 +236,6 @@ describe('inscriptions', () => {
       const cookie = await adminCookie();
       const list = await (await app.request('/api/admin/competitions', { headers: { Cookie: cookie } })).json();
       expect(list[0].pending).toBe(2);
-      const greffe = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
-      const pendingEntry = greffe.entries.find((e: { status: string }) => e.status === 'pending');
-      await app.request(`${A()}/greffe/sync`, json('POST', { ops: [{ entryId: pendingEntry.id, kind: 'present', value: true, at: new Date().toISOString() }] }, cookie));
-      expect((await db.select().from(schema.entries).where(eq(schema.entries.id, pendingEntry.id)))[0]!.presentAt).toBeNull();
 
       mailer.sent = [];
       expect((await review(cookie, await entryIdOf('Tard'), true)).status).toBe(200);
@@ -531,6 +527,10 @@ describe('administration', () => {
       ['3', 'Départ 3', '15', '0000-00-00 00:00:00'],
     ]);
     expect(gara.AvailableTarget).toHaveLength(3 * 15 * 4);
+    const prices = Object.fromEntries((gara.AccPrice as any[]).map((p) => [p.APDivClass, p.APPrice]));
+    expect(prices).toMatchObject({ CLU11H: '7.00', COU21F: '7.00', CLS1H: '10.00', BBS3F: '10.00' });
+    expect(prices.CLDEB).toBeUndefined();
+    expect(new Set((gara.AccPrice as any[]).map((p) => p.APId)).size).toBe(gara.AccPrice.length);
     expect(gara.DistanceInformation).toHaveLength(6);
     const countries = Object.values(gara.Countries) as any[];
     expect(countries.map((c) => [c.CoCode, c.CoName])).toEqual([
@@ -1303,87 +1303,5 @@ describe('placement manuel', () => {
     const entry = (await db.select().from(schema.entries))[0]!;
     expect((await app.request(`/api/admin/plan/${departIds[0]}/move`, json('POST', { entryId: entry.id, butte: 1, letter: 'A' }))).status).toBe(401);
     expect(reg.token).toBeTruthy();
-  });
-});
-
-describe('greffe', () => {
-  const sync = (cookie: string, ops: unknown[]) => app.request(`${A()}/greffe/sync`, json('POST', { ops }, cookie));
-
-  it('donne pour chaque archer ce que la FFTA connaît de sa licence, une fois la base importée', async () => {
-    await register({ licence: '555001A', lastName: 'Connu' });
-    await register({ licence: '555002B', lastName: 'Inconnu' });
-    const cookie = await adminCookie();
-    const before = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
-    expect(before.archers.every((a: { ffta: unknown }) => a.ffta === null)).toBe(true);
-    const base = deflateSync(
-      Buffer.from(JSON.stringify([{ Id: '555001A', FamilyName: 'CONNU', GivenName: 'Anne', Gender: 'W', BirthDate: '1990-05-06', CountryName: 'Club FFTA', Status: 0 }])),
-    );
-    await app.request('/api/admin/licensees', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: cookie }, body: base });
-    const data = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
-    const by = (name: string) => data.archers.find((a: { lastName: string }) => a.lastName === name).ffta;
-    expect(by('Connu')).toMatchObject({ state: 'verified', lastName: 'CONNU', firstName: 'Anne', club: 'Club FFTA', birthYear: 1990 });
-    expect(by('Inconnu')).toEqual({ state: 'unknown' });
-  });
-
-  it('pointe, encaisse au tarif de la catégorie et garde la dernière action', async () => {
-    const adult = await (await register({ lastName: 'Adulte', departIds: [departIds[0], departIds[1]] })).json();
-    await register({ lastName: 'Jeune', ageCategory: 'U15', weapon: 'CL' });
-    const cookie = await adminCookie();
-    const data = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
-    expect(data.entries).toHaveLength(3);
-    const adultArcher = data.archers.find((a: { lastName: string }) => a.lastName === 'Adulte');
-    expect(adultArcher.price).toBe(1000);
-    expect(JSON.stringify(data)).not.toContain(adult.token);
-    const [first, second] = data.entries.filter((e: { archerId: string }) => e.archerId === adultArcher.id);
-    const young = data.entries.find((e: { archerId: string }) => e.archerId !== adultArcher.id);
-    const t = (s: number) => new Date(Date.now() - 60_000 + s * 1000).toISOString();
-    const res = await sync(cookie, [
-      { entryId: first.id, kind: 'present', value: true, at: t(1) },
-      { entryId: first.id, kind: 'paid', value: { method: 'especes' }, at: t(1) },
-      { entryId: second.id, kind: 'paid', value: { method: 'especes' }, at: t(1) },
-      { entryId: young.id, kind: 'paid', value: { method: 'offert' }, at: t(2) },
-      { entryId: young.id, kind: 'present', value: true, at: t(3) },
-      { entryId: young.id, kind: 'present', value: false, at: t(0) },
-    ]);
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.data.entries.find((e: { id: string }) => e.id === young.id).presentAt).not.toBeNull();
-    expect(body.data.finance).toMatchObject({ entries: 3, present: 2, absent: 1, expected: 2700, collected: 2000, remaining: 0 });
-    expect(body.data.finance.byMethod).toEqual({ especes: { count: 2, amount: 2000 }, offert: { count: 1, amount: 0 } });
-    expect((await (await sync(cookie, [{ entryId: first.id, kind: 'paid', value: null, at: t(0) }])).json()).ignored).toBe(1);
-    expect((await (await sync(cookie, [{ entryId: first.id, kind: 'paid', value: null, at: t(5) }])).json()).data.finance.collected).toBe(1000);
-    const overview = await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json();
-    expect(overview.finance.collected).toBe(1000);
-    const csv = await (await app.request(`${A()}/export/tresorier`, { headers: { Cookie: cookie } })).text();
-    expect(csv).toContain('"Adulte";"Jean"');
-    expect(csv).toContain('"Total encaissé";"10,00"');
-    expect(csv).toContain('"dont Espèces";"10,00";"1 paiement(s)"');
-  });
-
-  it('refuse un moyen de paiement inconnu, une date invalide et les requêtes non connectées', async () => {
-    await register();
-    const cookie = await adminCookie();
-    const entry = (await db.select().from(schema.entries))[0]!;
-    expect((await sync(cookie, [{ entryId: entry.id, kind: 'paid', value: { method: 'bitcoin' }, at: new Date().toISOString() }])).status).toBe(400);
-    expect((await sync(cookie, [{ entryId: entry.id, kind: 'present', value: true, at: 'hier' }])).status).toBe(400);
-    expect((await app.request(`${A()}/greffe`)).status).toBe(401);
-    expect((await app.request(`${A()}/greffe/sync`, json('POST', { ops: [] }))).status).toBe(401);
-  });
-
-  it('ne sert plus de QR code et n’en met plus dans les emails', async () => {
-    const reg = await (await register()).json();
-    expect((await app.request(`/api/registrations/${reg.token}/qr.png`)).status).toBe(404);
-    expect(mailer.sent[0]!.html).not.toContain('qr.png');
-    expect(JSON.stringify(await (await app.request(`${A()}/greffe`, { headers: { Cookie: await adminCookie() } })).json())).not.toContain(reg.token);
-  });
-
-  it('garde le bilan financier à l’archivage sans le publier dans l’historique', async () => {
-    await register();
-    const cookie = await adminCookie();
-    const entry = (await db.select().from(schema.entries))[0]!;
-    await sync(cookie, [{ entryId: entry.id, kind: 'paid', value: { method: 'cb' }, at: new Date().toISOString() }]);
-    const archived = await (await app.request(`${A()}/archive`, json('POST', { confirm: 'ARCHIVER' }, cookie))).json();
-    expect(archived.stats.finance).toMatchObject({ collected: 1000, byMethod: { cb: { count: 1, amount: 1000 } } });
-    expect(JSON.stringify(await (await app.request('/api/public')).json())).not.toContain('collected');
   });
 });

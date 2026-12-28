@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
-import { ianseoClass } from '../shared/categories';
+import { findAgeCategory, ianseoClass } from '../shared/categories';
 import type { IanseoEntry } from '../shared/ianseo';
 import { phpSerialize, phpUnserialize, type PhpValue } from './php';
 
@@ -19,6 +19,7 @@ export type IanseoCompetitionInput = {
   organizer: string;
   sessions: IanseoCompetitionSession[];
   entries: IanseoCompetitionEntry[];
+  prices: { youth: number | null; adult: number | null; beginner: number | null };
   now?: Date;
 };
 
@@ -149,6 +150,19 @@ export function ianseoCompetition(input: IanseoCompetitionInput): Buffer {
       DiTourRules: i === 0 ? (d.DiTourRules ?? '') : '',
     })),
   );
+
+  const tierPrice = { youth: input.prices.youth, adult: input.prices.adult, beginner: input.prices.beginner };
+  gara.AccPrice = rows(gara.Classes).flatMap((cl) => {
+    const code = str(cl.ClId);
+    const category = findAgeCategory(code) ?? findAgeCategory(code.slice(0, -1));
+    const price = category ? tierPrice[category.tier] : null;
+    if (price === null || price === undefined) return [];
+    return str(cl.ClDivisionsAllowed)
+      .split(',')
+      .filter(Boolean)
+      .map((division) => ({ APTournament: '0', APDivClass: `${division.trim()}${code}`, APPrice: (price / 100).toFixed(2) }));
+  });
+  (gara.AccPrice as Row[]).forEach((row, i) => (row.APId = String(i + 1)));
 
   const codes = clubCodes(input.entries);
   const countries: Record<string, Row> = {};
