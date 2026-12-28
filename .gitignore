@@ -4,3 +4,5 @@ dist
 *.log
 .terraform/
 *.tfplan
+test-results
+playwright-report
