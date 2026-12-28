@@ -1,8 +1,25 @@
-const CACHE = 'greffark-v1';
+const CACHE = 'greffark-v2';
 const SHELL = '/';
 
+const assetsOf = (html) => [...new Set(html.match(/\/assets\/[^"'\s)]+/g) || [])];
+
+async function store(response) {
+  const html = await response.clone().text();
+  const cache = await caches.open(CACHE);
+  const missing = [];
+  for (const path of assetsOf(html)) if (!(await cache.match(path))) missing.push(path);
+  await cache.addAll(missing);
+  await cache.put(SHELL, response);
+  return html;
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.add(SHELL)));
+  event.waitUntil(
+    fetch(SHELL, { cache: 'no-store' }).then((response) => {
+      if (!response.ok) throw new Error(`shell ${response.status}`);
+      return store(response);
+    }),
+  );
   self.skipWaiting();
 });
 
@@ -16,7 +33,7 @@ self.addEventListener('activate', (event) => {
 });
 
 async function prune(html) {
-  const used = new Set(html.match(/\/assets\/[^"'\s)]+/g) || []);
+  const used = new Set(assetsOf(html));
   const cache = await caches.open(CACHE);
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname;
@@ -28,10 +45,9 @@ async function navigate(request) {
   try {
     const response = await fetch(request);
     if (response.ok && (response.headers.get('content-type') || '').includes('text/html')) {
-      const copy = response.clone();
-      const cache = await caches.open(CACHE);
-      await cache.put(SHELL, copy.clone());
-      prune(await copy.text());
+      store(response.clone())
+        .then(prune)
+        .catch(() => undefined);
     }
     return response;
   } catch {

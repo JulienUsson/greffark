@@ -18,6 +18,7 @@ test('le greffe pointe et encaisse, y compris hors ligne, puis synchronise', asy
   await expect(martinRow.getByText('Payé 7 € · Espèces')).toBeVisible();
   await expect(page.locator('.sync-badge')).toContainText('Synchronisé');
 
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('.sync-badge')).toContainText('Hors ligne');
