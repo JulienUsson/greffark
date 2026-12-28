@@ -96,6 +96,8 @@ export function PublicPlan() {
               monoClub: 0,
               overflow: false,
               rotations: { ab: 0, cd: 0 },
+              manual: false,
+              unplaced: [],
             }}
           />
           <p className="hint">Le plan peut encore évoluer jusqu'au concours (désistements, ajouts). Il fait foi au greffe.</p>

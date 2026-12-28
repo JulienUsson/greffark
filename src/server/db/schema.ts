@@ -69,6 +69,7 @@ export const departs = pgTable('departs', {
   results: text('results').notNull().default(''),
   finish: text('finish').notNull().default(''),
   rhythm: text('rhythm').notNull().default(''),
+  manualPlan: boolean('manual_plan').notNull().default(false),
 });
 
 export const assets = pgTable('assets', {
@@ -101,6 +102,7 @@ export const archers = pgTable(
   email: text('email').notNull(),
   phone: text('phone').notNull().default(''),
   note: text('note').notNull().default(''),
+  comment: text('comment').notNull().default(''),
   reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -120,6 +122,8 @@ export const entries = pgTable(
     status: text('status').$type<EntryStatus>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    butte: integer('butte'),
+    letter: text('letter'),
   },
   (t) => [unique().on(t.archerId, t.departId)],
 );

@@ -1,4 +1,4 @@
-import type { Face } from './categories';
+import { normalizeClub, type Face } from './categories';
 
 export const FACES: Face[] = ['80', '60', '40', 'TCL', 'TCO'];
 export const LETTERS = ['A', 'B', 'C', 'D'] as const;
@@ -30,10 +30,7 @@ function fullButtes(counts: FaceCounts): number {
 }
 
 function halves(counts: FaceCounts): { h40: number; hTri: number } {
-  return {
-    h40: Math.ceil(counts['40'] / ARCHERS_PER_HALF),
-    hTri: Math.ceil((counts.TCL + counts.TCO) / ARCHERS_PER_HALF),
-  };
+  return { h40: Math.ceil(counts['40'] / ARCHERS_PER_HALF), hTri: Math.ceil((counts.TCL + counts.TCO) / ARCHERS_PER_HALF) };
 }
 
 export function buttesNeeded(counts: FaceCounts): number {
@@ -59,12 +56,7 @@ export type Allocation = { b80: number; b60: number; h40: number; hTri: number }
 
 export function minimalAllocation(counts: FaceCounts): Allocation {
   const { h40, hTri } = halves(counts);
-  return {
-    b80: Math.ceil(counts['80'] / ARCHERS_PER_FULL_BUTTE),
-    b60: Math.ceil(counts['60'] / ARCHERS_PER_FULL_BUTTE),
-    h40,
-    hTri,
-  };
+  return { b80: Math.ceil(counts['80'] / ARCHERS_PER_FULL_BUTTE), b60: Math.ceil(counts['60'] / ARCHERS_PER_FULL_BUTTE), h40, hTri };
 }
 
 export function allocationButtes(a: Allocation): number {
@@ -149,12 +141,7 @@ function butteScore(archers: PlacedArcher[]): { monoClub: number; pairs: number 
 
 const weight = (s: { monoClub: number; pairs: number }) => s.monoClub * 1_000_000 + s.pairs;
 
-type Evaluation = {
-  slots: Map<string, Slot>;
-  monoClub: number;
-  buttes: number;
-  pairs: number;
-};
+type Evaluation = { slots: Map<string, Slot>; monoClub: number; buttes: number; pairs: number };
 
 function evaluate(archers: PlacedArcher[], counts: FaceCounts, allocation: Allocation, totalButtes: number): Evaluation {
   const used = allocationButtes(allocation);
@@ -224,11 +211,7 @@ const better = (a: Evaluation, b: Evaluation) => {
   return false;
 };
 
-export type Placement = {
-  slots: Map<string, Slot>;
-  monoClub: number;
-  buttes: number;
-};
+export type Placement = { slots: Map<string, Slot>; monoClub: number; buttes: number };
 
 export function place(input: PlacedArcher[], buttes: number): Placement {
   const archers = [...input].sort((a, b) => a.id.localeCompare(b.id));
@@ -256,4 +239,112 @@ export function place(input: PlacedArcher[], buttes: number): Placement {
 
 export function slotLabel(slot: Slot): string {
   return `${slot.butte}${slot.letter}`;
+}
+
+const FACE_LABELS: Record<Face, string> = { '80': '80 cm', '60': '60 cm', '40': '40 cm', TCL: 'trispot', TCO: 'trispot' };
+const family = (face: Face) => (FULL_BUTTE_FACES.includes(face) ? face : face === '40' ? '40' : 'trispot');
+const halfOf = (letter: Letter) => (LEFT_HALF.includes(letter) ? LEFT_HALF : RIGHT_HALF);
+
+export type Occupant = { id: string; letter: Letter; face: Face; club: string };
+
+export function slotRefusal(occupants: Occupant[], letter: Letter, face: Face): string | null {
+  const full = occupants.find((o) => FULL_BUTTE_FACES.includes(o.face));
+  if (FULL_BUTTE_FACES.includes(face)) {
+    const other = occupants.find((o) => o.face !== face);
+    return other ? `Cette cible porte un blason ${FACE_LABELS[other.face]} : un archer en ${FACE_LABELS[face]} ne peut pas s'y ajouter` : null;
+  }
+  if (full) return `Cette cible porte un blason de ${FACE_LABELS[full.face]} partagé par ses 4 archers`;
+  const half = halfOf(letter);
+  const neighbour = occupants.find((o) => half.includes(o.letter) && family(o.face) !== family(face));
+  if (neighbour)
+    return `${half === LEFT_HALF ? 'La moitié gauche (A, C)' : 'La moitié droite (B, D)'} de cette cible porte des ${neighbour.face === '40' ? 'blasons de 40 cm' : 'trispots'}`;
+  return null;
+}
+
+export function placeNewcomers(
+  fixed: Map<string, Slot>,
+  archers: Map<string, PlacedArcher>,
+  newcomers: PlacedArcher[],
+  buttes: number,
+): { slots: Map<string, Slot>; unplaced: string[] } {
+  const slots = new Map(fixed);
+  const unplaced: string[] = [];
+  const occupantsOf = (butte: number): Occupant[] =>
+    [...slots.entries()].filter(([, s]) => s.butte === butte).map(([id, s]) => ({ ...archers.get(id)!, id, letter: s.letter }));
+  for (const a of newcomers) {
+    let best: Slot | undefined;
+    let bestScore = Infinity;
+    for (let butte = 1; butte <= buttes; butte++) {
+      const occupants = occupantsOf(butte);
+      for (const letter of LETTERS) {
+        if (occupants.some((o) => o.letter === letter) || slotRefusal(occupants, letter, a.face)) continue;
+        const sameClub = occupants.filter((o) => o.club === a.club).length;
+        const side = FULL_BUTTE_FACES.includes(a.face) ? butte : buttes - butte;
+        const score = sameClub * 1_000_000 + (occupants.length === 0 ? 10_000 : 0) + side * 10 + LETTERS.indexOf(letter);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { butte, letter };
+        }
+      }
+    }
+    if (best) slots.set(a.id, best);
+    else unplaced.push(a.id);
+  }
+  return { slots, unplaced };
+}
+
+export type PlanWarning = { buttes: number[]; message: string };
+
+const FACE_RANK: Record<Face, number> = { '80': 0, '60': 1, '40': 2, TCL: 3, TCO: 4 };
+const RANK_LABELS = ['80 cm', '60 cm', '40 cm', 'trispot classique', 'trispot poulies'];
+
+export function planWarnings(buttes: { butte: number; positions: { letter: string; face: Face; club: string }[] }[], total: number): PlanWarning[] {
+  const warnings: PlanWarning[] = [];
+  const occupied = buttes.filter((b) => b.positions.length > 0).sort((a, b) => a.butte - b.butte);
+  for (const b of occupied) {
+    if (b.positions.length === 1) warnings.push({ buttes: [b.butte], message: `Cible ${b.butte} : un archer seul, sans marqueur ni contre-marqueur` });
+    else {
+      const clubs = new Set(b.positions.map((p) => normalizeClub(p.club)));
+      if (clubs.size === 1) warnings.push({ buttes: [b.butte], message: `Cible ${b.butte} : tous les archers sont du même club (${b.positions[0]!.club})` });
+    }
+    const left = b.positions.filter((p) => LEFT_HALF.includes(p.letter as Letter)).map((p) => FACE_RANK[p.face]);
+    const right = b.positions.filter((p) => RIGHT_HALF.includes(p.letter as Letter)).map((p) => FACE_RANK[p.face]);
+    if (left.length && right.length && Math.max(...left) > Math.min(...right))
+      warnings.push({
+        buttes: [b.butte],
+        message: `Cible ${b.butte} : ${RANK_LABELS[Math.min(...right)]} à droite et ${RANK_LABELS[Math.max(...left)]} à gauche, l'ordre est inversé`,
+      });
+  }
+  for (let i = 1; i < occupied.length; i++) {
+    const a = occupied[i - 1]!;
+    const b = occupied[i]!;
+    const maxA = Math.max(...a.positions.map((p) => FACE_RANK[p.face]));
+    const minB = Math.min(...b.positions.map((p) => FACE_RANK[p.face]));
+    if (maxA > minB)
+      warnings.push({
+        buttes: [a.butte, b.butte],
+        message: `Cibles ${a.butte} et ${b.butte} : ${RANK_LABELS[maxA]} à gauche de ${RANK_LABELS[minB]} (ordre attendu de gauche à droite : 80, 60, 40, trispot classique, trispot poulies)`,
+      });
+  }
+  const mixed = occupied.filter((b) => b.positions.some((p) => p.face === '40') && b.positions.some((p) => p.face === 'TCL' || p.face === 'TCO'));
+  if (mixed.length > 1)
+    warnings.push({
+      buttes: mixed.map((b) => b.butte),
+      message: `${mixed.length} cibles mélangent 40 cm et trispot (${mixed.map((b) => b.butte).join(', ')}) : une seule suffit en général`,
+    });
+  if (occupied.length > 0) {
+    const first = occupied[0]!.butte;
+    const taken = new Set(occupied.map((b) => b.butte));
+    const holes = Array.from({ length: total - first + 1 }, (_, i) => first + i).filter((n) => !taken.has(n));
+    if (holes.length > 0)
+      warnings.push({
+        buttes: holes,
+        message: `Cible${holes.length > 1 ? 's' : ''} ${holes.join(', ')} vide${holes.length > 1 ? 's' : ''} à droite de cibles occupées : les cibles vides vont à gauche`,
+      });
+  }
+  const letters = occupied.flatMap((b) => b.positions.map((p) => p.letter));
+  const ab = letters.filter((l) => l === 'A' || l === 'B').length;
+  const cd = letters.length - ab;
+  if (Math.abs(ab - cd) > 1) warnings.push({ buttes: [], message: `Passages déséquilibrés : ${ab} archers en AB, ${cd} en CD` });
+  return warnings;
 }

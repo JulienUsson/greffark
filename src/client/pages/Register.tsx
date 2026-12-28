@@ -64,7 +64,7 @@ export function Register() {
   const { slug = '' } = useParams();
   const { data, error } = useAsync(() => api<PublicData>(`/api/competitions/${slug}`), [slug]);
   const [archers, setArchers] = useState<ArcherForm[]>(() => [emptyArcher()]);
-  const [contact, setContact] = useState({ email: '', phone: '', consent: false, website: '' });
+  const [contact, setContact] = useState({ email: '', phone: '', comment: '', consent: false, website: '' });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string>();
   const [done, setDone] = useState<{ token: string; archer: MyRegistration }[]>();
@@ -262,6 +262,16 @@ export function Register() {
               <label className="field">
                 <span>Téléphone (facultatif)</span>
                 <input type="tel" value={contact.phone} onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))} autoComplete="tel" />
+              </label>
+              <label className="field span-2">
+                <span>Commentaire pour l'organisateur (facultatif)</span>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={contact.comment}
+                  placeholder="ex : arrivée vers 9 h, covoiturage avec le club, besoin d'une cible basse…"
+                  onChange={(e) => setContact((c) => ({ ...c, comment: e.target.value }))}
+                />
               </label>
             </div>
             <label className="honeypot" aria-hidden="true">

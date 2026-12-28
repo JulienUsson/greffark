@@ -261,7 +261,7 @@ describe('commentaires', () => {
     expect((await app.request('/api/admin/archers/pas-un-uuid/note', json('PUT', { note: 'x' }, cookie))).status).toBe(404);
 
     const csv = await (await app.request(`${A()}/export/csv`, { headers: { Cookie: cookie } })).text();
-    expect(csv).toContain('"Commentaire"');
+    expect(csv).toContain('"Commentaire des organisateurs"');
     expect(csv).toContain('"Besoin d’une chaise"');
 
     const [row] = await db.select().from(schema.archers).where(eq(schema.archers.id, archer.id));
@@ -979,5 +979,95 @@ describe('sécurité', () => {
     const csv = await (await app.request(`${A()}/export/csv`, { headers: { Cookie: await adminCookie() } })).text();
     expect(csv).toContain(`"'=HYPERLINK(""https://evil"")`);
     expect(csv).not.toMatch(/(^|;)"=/m);
+  });
+});
+
+describe('commentaire de l’archer', () => {
+  it('est enregistré avec l’inscription, modifiable par l’archer et visible des organisateurs', async () => {
+    const res = await app.request(`${C}/registrations`, json('POST', { ...publicBody({ lastName: 'Martin' }), comment: '  Arrivée vers 9 h  ' }));
+    expect(res.status).toBe(201);
+    const { token } = (await res.json()).registrations[0];
+    expect(mailer.sent[0]!.text).toContain('Votre commentaire : Arrivée vers 9 h');
+    expect(mailer.sent[0]!.html).toContain('Commentaire : Arrivée vers 9 h');
+    const mine = await (await app.request(`/api/registrations/${token}`)).json();
+    expect(mine).toMatchObject({ comment: 'Arrivée vers 9 h', editable: true });
+    expect((await app.request(`/api/registrations/${token}/comment`, json('PUT', { comment: 'Covoiturage avec Riom' }))).status).toBe(200);
+    const cookie = await adminCookie();
+    const overview = await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json();
+    expect(overview.entries[0].archer.comment).toBe('Covoiturage avec Riom');
+    const csv = await (await app.request(`${A()}/export/csv`, { headers: { Cookie: cookie } })).text();
+    expect(csv).toContain(`"Commentaire de l'archer"`);
+    expect(csv).toContain('"Covoiturage avec Riom"');
+    const list = await (await app.request(`${C}/inscrits`)).text();
+    expect(list).not.toContain('Covoiturage');
+    await db.update(schema.competitions).set({ registrationOpen: false });
+    expect((await app.request(`/api/registrations/${token}/comment`, json('PUT', { comment: 'x' }))).status).toBe(403);
+  });
+
+  it('est repris dans la notification aux organisateurs', async () => {
+    await db.update(schema.competitions).set({ notifyMode: 'each', notifyEmails: 'orga@example.org' });
+    await app.request(`${C}/registrations`, json('POST', { ...publicBody(), comment: 'Besoin d’une cible basse' }));
+    expect(mailer.sent[1]!.text).toContain('Commentaire : Besoin d’une cible basse');
+  });
+});
+
+describe('placement manuel', () => {
+  const plan = async (cookie: string) => (await app.request(`/api/admin/plan/${departIds[0]}`, { headers: { Cookie: cookie } })).json();
+  const move = (cookie: string, entryId: string, butte: number, letter: string) =>
+    app.request(`/api/admin/plan/${departIds[0]}/move`, json('POST', { entryId, butte, letter }, cookie));
+
+  it('fige le plan au premier déplacement, échange deux archers et refuse les blasons incompatibles', async () => {
+    await register({ lastName: 'Alpha', club: 'Riom' });
+    await register({ lastName: 'Beta', club: 'Vichy' });
+    await register({ lastName: 'Gamma', club: 'Thiers', weapon: 'CO', ageCategory: 'S1', trispot: true });
+    const cookie = await adminCookie();
+    const before = await plan(cookie);
+    expect(before.manual).toBe(false);
+    const where = (p: typeof before, name: string) => {
+      for (const b of p.buttes) for (const pos of b.positions) if (pos.name.startsWith(name)) return { butte: b.butte, letter: pos.letter, entryId: pos.entryId };
+      return undefined;
+    };
+    const alpha = where(before, 'ALPHA')!;
+    const gamma = where(before, 'GAMMA')!;
+    expect((await move(cookie, alpha.entryId, 1, 'A')).status).toBe(200);
+    const after = await plan(cookie);
+    expect(after.manual).toBe(true);
+    expect(where(after, 'ALPHA')).toMatchObject({ butte: 1, letter: 'A' });
+    expect(where(after, 'GAMMA')).toMatchObject({ butte: gamma.butte, letter: gamma.letter });
+    const refused = await move(cookie, gamma.entryId, 1, 'C');
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toContain('moitié gauche');
+    const beta = where(after, 'BETA')!;
+    expect((await move(cookie, beta.entryId, 1, 'A')).status).toBe(200);
+    const swapped = await plan(cookie);
+    expect(where(swapped, 'BETA')).toMatchObject({ butte: 1, letter: 'A' });
+    expect(where(swapped, 'ALPHA')).toMatchObject({ butte: beta.butte, letter: beta.letter });
+    expect((await move(cookie, beta.entryId, 99, 'A')).status).toBe(400);
+  });
+
+  it('ajoute les nouveaux inscrits sans déplacer les autres, et revient au placement automatique', async () => {
+    await register({ lastName: 'Alpha', club: 'Riom' });
+    const cookie = await adminCookie();
+    const first = await plan(cookie);
+    const alpha = first.buttes[0].positions[0];
+    await move(cookie, alpha.entryId, 7, 'D');
+    await register({ lastName: 'Delta', club: 'Vichy' });
+    const pinned = (await db.select().from(schema.entries)).filter((e) => e.butte !== null);
+    expect(pinned).toHaveLength(2);
+    const now = await plan(cookie);
+    const seven = now.buttes.find((b: { butte: number }) => b.butte === 7);
+    expect(seven.positions.map((p: { name: string }) => p.name).sort()).toEqual(['ALPHA Jean', 'DELTA Jean']);
+    const ianseo = await (await app.request(`${A()}/export/ianseo`, { headers: { Cookie: cookie } })).text();
+    expect(ianseo).toContain('7D');
+    const reset = await app.request(`/api/admin/plan/${departIds[0]}/manual`, json('DELETE', undefined, cookie));
+    expect((await reset.json()).manual).toBe(false);
+    expect((await db.select().from(schema.entries)).every((e) => e.butte === null)).toBe(true);
+  });
+
+  it('est réservé aux administrateurs', async () => {
+    const reg = await (await register()).json();
+    const entry = (await db.select().from(schema.entries))[0]!;
+    expect((await app.request(`/api/admin/plan/${departIds[0]}/move`, json('POST', { entryId: entry.id, butte: 1, letter: 'A' }))).status).toBe(401);
+    expect(reg.token).toBeTruthy();
   });
 });

@@ -15,7 +15,7 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
   const q = query.trim().toLowerCase();
   const rows = data.entries
     .filter((e) => depart === 'all' || e.departId === depart)
-    .filter((e) => !q || [e.archer.lastName, e.archer.firstName, e.archer.club, e.archer.licence, e.archer.note].some((v) => v.toLowerCase().includes(q)));
+    .filter((e) => !q || [e.archer.lastName, e.archer.firstName, e.archer.club, e.archer.licence, e.archer.note, e.archer.comment].some((v) => v.toLowerCase().includes(q)));
   const departLabel = (id: number) => data.departs.find((d) => d.id === id)?.label ?? '';
 
   const [cancelling, setCancelling] = useState<Overview['entries'][number]>();
@@ -92,6 +92,11 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
                   </td>
                   <td>
                     {name}
+                    {e.archer.comment && (
+                      <div className="archer-comment" title="Commentaire laissé par l'archer">
+                        « {e.archer.comment} »
+                      </div>
+                    )}
                     {e.archer.note && <div className="archer-note">{e.archer.note}</div>}
                   </td>
                   <td>
