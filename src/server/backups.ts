@@ -37,19 +37,45 @@ export class MemoryBackupStore implements BackupStore {
   }
 }
 
+type TokenSource = () => Promise<string>;
+
+export function managedIdentityToken(env: NodeJS.ProcessEnv = process.env, request: typeof fetch = fetch): TokenSource | undefined {
+  const endpoint = env.IDENTITY_ENDPOINT;
+  const header = env.IDENTITY_HEADER;
+  if (!endpoint || !header) return undefined;
+  let cached: { token: string; expiresAt: number } | undefined;
+  return async () => {
+    if (cached && cached.expiresAt - Date.now() > 5 * 60 * 1000) return cached.token;
+    const url = new URL(endpoint);
+    url.searchParams.set('resource', 'https://storage.azure.com/');
+    url.searchParams.set('api-version', '2019-08-01');
+    if (env.AZURE_CLIENT_ID) url.searchParams.set('client_id', env.AZURE_CLIENT_ID);
+    const res = await request(url, { headers: { 'X-IDENTITY-HEADER': header } });
+    if (!res.ok) throw new Error(`Identité managée : ${res.status} ${res.statusText}`);
+    const body = (await res.json()) as { access_token: string; expires_on: string | number };
+    cached = { token: body.access_token, expiresAt: Number(body.expires_on) * 1000 };
+    return cached.token;
+  };
+}
+
 export class AzureBlobBackupStore implements BackupStore {
   private base: string;
   private sas: string;
-  constructor(containerUrl: string) {
+  constructor(
+    containerUrl: string,
+    private token?: TokenSource,
+  ) {
     const [base, sas = ''] = containerUrl.split('?');
     this.base = base!.replace(/\/$/, '');
     this.sas = sas;
+    if (!this.sas && !this.token) throw new Error("BACKUP_URL doit contenir une signature d'accès (SAS), ou le serveur disposer d'une identité managée");
   }
   private url(name: string, query = '') {
     return `${this.base}/${encodeURIComponent(name)}?${[query, this.sas].filter(Boolean).join('&')}`;
   }
   private async call(url: string, init: RequestInit = {}) {
-    const res = await fetch(url, { ...init, headers: { 'x-ms-version': '2023-11-03', ...init.headers } });
+    const auth: Record<string, string> = !this.sas && this.token ? { authorization: `Bearer ${await this.token()}` } : {};
+    const res = await fetch(url, { ...init, headers: { 'x-ms-version': '2023-11-03', ...auth, ...init.headers } });
     if (!res.ok) throw new Error(`Stockage des sauvegardes : ${res.status} ${res.statusText}`);
     return res;
   }
@@ -58,7 +84,7 @@ export class AzureBlobBackupStore implements BackupStore {
     let marker = '';
     do {
       const query = ['restype=container', 'comp=list', 'prefix=greffark-', marker && `marker=${encodeURIComponent(marker)}`].filter(Boolean).join('&');
-      const xml = await (await this.call(`${this.base}?${query}&${this.sas}`)).text();
+      const xml = await (await this.call(`${this.base}?${[query, this.sas].filter(Boolean).join('&')}`)).text();
       found.push(...parseBlobList(xml));
       marker = /<NextMarker>([^<]+)<\/NextMarker>/.exec(xml)?.[1] ?? '';
     } while (marker);

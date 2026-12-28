@@ -106,7 +106,7 @@ Les migrations sont appliquées automatiquement au démarrage du serveur.
 | `PUBLIC_URL` | Adresse publique du site, utilisée dans les liens des emails |
 | `SMTP_URL` | Serveur d'envoi, ex. `smtps://utilisateur:motdepasse@smtp.example.org:465` |
 | `MAIL_FROM` | Expéditeur des emails, ex. `Concours <inscriptions@monclub.fr>` |
-| `BACKUP_URL` | Conteneur Azure Blob des sauvegardes, avec sa signature d'accès (SAS) : `https://<compte>.blob.core.windows.net/sauvegardes?sv=…`. Sans elle, pas de sauvegarde automatique, mais l'export et l'import d'un fichier restent possibles |
+| `BACKUP_URL` | Conteneur Azure Blob des sauvegardes : `https://<compte>.blob.core.windows.net/sauvegardes`. Sur Azure, l'accès passe par l'identité managée de l'application (`AZURE_CLIENT_ID`) ; ailleurs, ajouter une signature d'accès (SAS) : `…/sauvegardes?sv=…`. Sans elle, pas de sauvegarde automatique, mais l'export et l'import d'un fichier restent possibles |
 | `PORT` | Port d'écoute (3000 par défaut) |
 
 ## Connexion à l'administration avec Microsoft Entra ID
@@ -177,12 +177,13 @@ Toute l'infrastructure est décrite en OpenTofu dans [`infra/`](infra), dans la 
 - **Azure Container Apps** qui fait tourner l'image publiée par la CI ;
 - domaine du site avec certificat HTTPS géré par Azure ;
 - **Azure Communication Services Email**, utilisé en SMTP, avec le domaine comme domaine d'envoi ;
-- application **Entra ID** « Greffark » pour la connexion à l'administration et l'identifiant SMTP ;
-- compte de **stockage Azure Blob** pour les sauvegardes, conservé pendant une pause.
+- application **Entra ID** « Greffark » pour la connexion à l'administration ;
+- application **Entra ID** « Greffark SMTP » pour l'envoi des emails, avec un rôle limité à l'envoi SMTP ;
+- compte de **stockage Azure Blob** pour les sauvegardes, conservé pendant une pause, sans clé d'accès : l'application y accède par son identité managée.
 
 Personne n'applique rien à la main : GitHub Actions se connecte à Azure par fédération OIDC (aucun secret Azure stocké dans GitHub).
 
-- Sur une pull request, le job `plan` montre ce qui va changer.
+- Sur une pull request, le job `plan` montre ce qui va changer, avec une identité en lecture seule (sans relire l'état réel des ressources).
 - Sur `main`, le job `deploy` construit l'image puis lance `tofu apply` avec l'image de ce commit.
 
 Le résumé du job affiche l'adresse du site et les enregistrements DNS.
@@ -200,16 +201,20 @@ Le résumé du job affiche l'adresse du site et les enregistrements DNS.
 
    - le groupe de ressources `greffark` ;
    - le stockage de l'état OpenTofu (versionné, sans clé d'accès) ;
-   - l'identité `greffark-github`, reconnue seulement pour les jobs de `main` et des pull requests de ce dépôt. Ses droits :
+   - le rôle personnalisé « Greffark SMTP », limité à l'envoi d'emails par Communication Services ;
+   - l'identité de déploiement `greffark-github`, reconnue seulement pour les jobs de `main` de ce dépôt. Ses droits :
      - contributeur sur le groupe `greffark` uniquement ;
-     - droit d'y attribuer le seul rôle Contributeur (à l'application Greffark pour l'envoi SMTP) ;
+     - droit d'y attribuer seulement les rôles Contributeur, Storage Blob Data Contributor (sauvegardes) et Greffark SMTP ;
      - droit de créer et gérer ses propres applications Entra ID (`Application.ReadWrite.OwnedBy`).
+   - l'identité `greffark-github-plan`, reconnue seulement pour les pull requests de ce dépôt : lecture du groupe et de l'état OpenTofu, sans aucun droit de modification.
+
+   Le script peut être relancé sans risque : il met à jour les identités et les droits existants.
 
    Variables possibles : `REPO`, `RG`, `LOCATION`.
 
 2. Dans GitHub, Settings ⇒ Secrets and variables ⇒ Actions, ajouter ce que le script affiche :
 
-   - **variables** `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `TFSTATE_STORAGE` ;
+   - **variables** `AZURE_CLIENT_ID`, `AZURE_PLAN_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `TFSTATE_STORAGE` ;
    - **secret** `ADMIN_EMAILS` (comptes Microsoft autorisés à l'administration, séparés par des virgules).
 
 3. Relancer le dernier workflow CI de `main`. Le premier déploiement prend une dizaine de minutes : Greffark répond alors sur l'adresse Azure (`https://greffark.<…>.azurecontainerapps.io`), avec la connexion Microsoft, mais sans emails (ils sont écrits dans les journaux).
@@ -265,7 +270,7 @@ Dans l'administration, la carte « Sauvegardes » permet de :
 
 Une sauvegarde plus ancienne que le code se restaure : les colonnes ajoutées depuis prennent leur valeur par défaut, celles supprimées sont ignorées.
 
-L'application accède au stockage par une signature d'accès (SAS) limitée à ce conteneur, créée par OpenTofu et renouvelée chaque année (elle est valable deux ans). La base PostgreSQL garde en plus ses propres sauvegardes Azure de 7 jours, mais elles disparaissent avec le serveur lors d'une pause.
+L'application accède au stockage par son identité managée, avec le rôle Storage Blob Data Contributor sur ce seul conteneur ; les clés du compte de stockage sont désactivées. La base PostgreSQL garde en plus ses propres sauvegardes Azure de 7 jours, mais elles disparaissent avec le serveur lors d'une pause.
 
 ## Après le concours
 
