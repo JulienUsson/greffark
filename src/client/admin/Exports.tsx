@@ -25,16 +25,31 @@ export function Exports({ data, onChange }: { data: Overview; onChange: () => vo
           <div className="card">
             <h2>Import dans Ianseo</h2>
             <div className="actions" style={{ marginBottom: 12 }}>
-              <a className="button" href={`/api/admin/competitions/${id}/export/ianseo`}>
-                Télécharger le fichier Ianseo
+              <a className="button" href={`/api/admin/competitions/${id}/export/ianseo-concours`}>
+                Télécharger le concours Ianseo (.ianseo)
               </a>
             </div>
-            <pre className="steps">{`1. Dans Ianseo, créez le concours : règlement français, type Salle 18 m, sous-type Sélectif.
+            <pre className="steps">{`1. Dans Ianseo : Compétition ⇒ Import d'une compétition, choisissez le fichier .ianseo téléchargé.
+2. Le concours s'ouvre tout prêt : règlement français salle 18 m sélectif, dates, lieu, départs avec horaires et nombre de cibles, clubs, archers sur leur cible avec leur blason (trispot compris).`}</pre>
+            <p className="hint">
+              Le concours porte le code {`GRF${String(id).padStart(3, '0')}`} dans Ianseo. Réimporter le fichier remplace le concours de même code, scores
+              compris : à faire avant le début des tirs. Seuls les archers inscrits sont exportés, pas la liste d'attente. Les codes clubs viennent de la base
+              FFTA importée dans Greffark ; sans elle, un code est fabriqué à partir du nom du club. Les dates de naissance ne sont pas dans le fichier. Il faut
+              Ianseo 2025-02-10 ou plus récent.
+            </p>
+            <details>
+              <summary>Autre méthode : liste à coller dans un concours créé à la main</summary>
+              <div className="actions" style={{ margin: '12px 0' }}>
+                <a className="button secondary" href={`/api/admin/competitions/${id}/export/ianseo`}>
+                  Télécharger la liste Ianseo
+                </a>
+              </div>
+              <pre className="steps">{`1. Dans Ianseo, créez le concours : règlement français, type Salle 18 m, sous-type Sélectif.
 2. Chargez la base des licenciés FFTA dans Ianseo (Participants ⇒ mise à jour des tables) pour que les clubs et dates de naissance soient complétés depuis la licence.
 3. Participants ⇒ Synchronisation ⇒ Chargement de liste : collez le contenu du fichier téléchargé, puis « Load Athletes ».
 4. Vérifiez le compte rendu : lignes refusées et anomalies (licence inconnue, catégorie différente).
 Les départs sont créés avec leur nombre de cibles, chaque archer arrive sur sa cible (ex. 12B) et le trispot est appliqué à ceux qui l'ont choisi.`}</pre>
-            <p className="hint">Seuls les archers inscrits sont exportés, pas la liste d'attente.</p>
+            </details>
           </div>
           <div className="card">
             <h2>Tableur</h2>

@@ -78,6 +78,13 @@
       "when": 1798486889988,
       "tag": "0010_validation_manuelle",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798490112535,
+      "tag": "0011_club_code",
+      "breakpoints": true
     }
   ]
 }

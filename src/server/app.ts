@@ -7,8 +7,9 @@ import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
+import { ianseoCompetition } from './ianseoCompetition';
 import { AGE_CODES, canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
-import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, needsReview, parisToday, splitList } from '../shared/mandat';
+import { allowedCategories, ARCHERS_PER_BUTTE, cityOf, deadlinePassed, needsReview, parisToday, splitList, toTimeInput } from '../shared/mandat';
 import { PAYMENT_CODES, paymentLabel } from '../shared/greffe';
 import { computeStats, slugify } from '../shared/stats';
 import { adminAuth, type AuthConfig } from './auth';
@@ -1181,6 +1182,53 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       targets: d.buttes,
     }));
     return c.body(ianseoImport(await ianseoEntries(db, competition.id), sessions));
+  });
+
+  app.get('/api/admin/competitions/:id/export/ianseo-concours', async (c) => {
+    const competition = await competitionById(idParam(c, 'id'));
+    const list = await db.select().from(departs).where(eq(departs.competitionId, competition.id)).orderBy(asc(departs.position));
+    const exported = await ianseoEntries(db, competition.id);
+    const licences = [...new Set(exported.map((e) => e.licence))];
+    const clubs = new Map(
+      licences.length
+        ? (
+            await db
+              .select({ licence: archers.licence, club: archers.club })
+              .from(archers)
+              .where(and(eq(archers.competitionId, competition.id), inArray(archers.licence, licences)))
+          ).map((a) => [a.licence, a.club])
+        : [],
+    );
+    const clubCodes = new Map(
+      licences.length
+        ? (await db.select({ licence: licensees.licence, clubCode: licensees.clubCode }).from(licensees).where(inArray(licensees.licence, licences))).map((l) => [
+            l.licence,
+            l.clubCode,
+          ])
+        : [],
+    );
+    const code = `GRF${String(competition.id).padStart(3, '0')}`.slice(0, 8);
+    const file = ianseoCompetition({
+      code,
+      name: competition.name,
+      startDate: competition.startDate,
+      endDate: competition.endDate,
+      venue: competition.venue,
+      where: cityOf(competition.address) || competition.address,
+      organizer: competition.organizer,
+      sessions: list.map((d) => ({
+        session: d.position,
+        label: d.label,
+        targets: d.buttes,
+        day: d.day,
+        start: toTimeInput(d.warmup) || toTimeInput(d.greffe),
+        end: toTimeInput(d.finish),
+      })),
+      entries: exported.map((e) => ({ ...e, club: clubs.get(e.licence) ?? '', clubCode: clubCodes.get(e.licence) ?? '' })),
+    });
+    c.header('Content-Type', 'application/octet-stream');
+    c.header('Content-Disposition', `attachment; filename="${code}-${competition.slug}.ianseo"`);
+    return c.body(new Uint8Array(file));
   });
 
   app.get('/api/admin/competitions/:id/export/csv', async (c) => {

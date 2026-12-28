@@ -44,6 +44,7 @@ export function parseFftaFile(data: Buffer): Licensee[] {
       sex: row.Gender === 'M' ? 'H' : 'F',
       birthYear: birthYearOf(row.BirthDate),
       club: text(row.CountryName) || text(row.ShortCountryName) || text(row.CountryCode),
+      clubCode: text(row.CountryCode),
       status: Number.isInteger(status) ? status : 0,
     });
   }
