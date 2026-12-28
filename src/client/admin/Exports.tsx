@@ -30,7 +30,8 @@ export function Exports({ data, onChange }: { data: Overview; onChange: () => vo
               </a>
             </div>
             <pre className="steps">{`1. Dans Ianseo : Compétition ⇒ Import d'une compétition, choisissez le fichier .ianseo téléchargé.
-2. Le concours s'ouvre tout prêt : règlement français salle 18 m sélectif, dates, lieu, départs avec horaires et nombre de cibles, clubs, archers sur leur cible avec leur blason (trispot compris).`}</pre>
+2. Le concours s'ouvre tout prêt : règlement français salle 18 m sélectif, dates, lieu, départs avec horaires et nombre de cibles, clubs, archers sur leur cible avec leur blason (trispot compris), tarifs par catégorie pour l'accréditation.
+3. Le jour du concours, le pointage et les paiements se font dans Ianseo : Participants ⇒ Accréditation.`}</pre>
             <p className="hint">
               Le concours porte le code {`GRF${String(id).padStart(3, '0')}`} dans Ianseo. Réimporter le fichier remplace le concours de même code, scores
               compris : à faire avant le début des tirs. Seuls les archers inscrits sont exportés, pas la liste d'attente. Les codes clubs viennent de la base
@@ -57,13 +58,6 @@ Les départs sont créés avec leur nombre de cibles, chaque archer arrive sur s
               Télécharger le CSV
             </a>
             <p className="hint">Toutes les inscriptions (y compris la liste d'attente), lisible dans Excel ou LibreOffice.</p>
-          </div>
-          <div className="card">
-            <h2>Trésorerie</h2>
-            <a className="button secondary" href={`/api/admin/competitions/${id}/export/tresorier`}>
-              Récapitulatif pour le trésorier (CSV)
-            </a>
-            <p className="hint">Une ligne par inscription (présent, moyen de paiement, montant encaissé), puis les totaux par moyen de paiement.</p>
           </div>
           <div className="card">
             <h2>Après le concours</h2>

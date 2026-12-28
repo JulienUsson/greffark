@@ -11,8 +11,6 @@ import { Backups } from './Backups';
 import { Licensees } from './Licensees';
 import { PlanView } from './PlanView';
 import { SettingsForm } from './SettingsForm';
-import { FinanceSummary } from '../greffe/FinanceSummary';
-import { clearGreffeCache, pendingGreffeOps } from '../greffe/store';
 
 const TABS = [
   ['dashboard', 'Tableau de bord'],
@@ -36,9 +34,6 @@ export function Admin() {
     return session.data.mode === 'oidc' ? <MicrosoftLogin /> : <Login onDone={list.reload} />;
   }
   const logout = async () => {
-    const pending = pendingGreffeOps();
-    if (pending > 0 && !confirm(`${pending} action(s) du greffe ne sont pas encore synchronisées et seront perdues. Se déconnecter quand même ?`)) return;
-    clearGreffeCache();
     await api('/api/admin/logout', { method: 'POST' });
     list.reload();
   };
@@ -177,26 +172,8 @@ function CompetitionAdmin({ id, onChange }: { id: number; onChange: () => void }
             {label}
           </button>
         ))}
-        {!archived && (
-          <Link className="tab-link" to={`/admin/${id}/greffe`}>
-            Greffe →
-          </Link>
-        )}
       </nav>
-      {tab === 'dashboard' &&
-        (archived && data.settings.stats ? (
-          <>
-            <StatsView stats={data.settings.stats} />
-            {data.settings.stats.finance && (
-              <div className="card">
-                <h2>Bilan financier</h2>
-                <FinanceSummary finance={{ ...data.settings.stats.finance, departs: [] }} departs={[]} />
-              </div>
-            )}
-          </>
-        ) : (
-          <Dashboard data={data} />
-        ))}
+      {tab === 'dashboard' && (archived && data.settings.stats ? <StatsView stats={data.settings.stats} /> : <Dashboard data={data} />)}
       {tab === 'entries' && <Entries data={data} onChange={reload} />}
       {tab === 'plan' && <PlanView departs={data.departs} archived={archived} />}
       {tab === 'settings' && <SettingsForm data={data} onChange={reload} />}

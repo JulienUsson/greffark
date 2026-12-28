@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Admin } from './admin/Admin';
 import { Manage } from './pages/Manage';
-import { Greffe } from './pages/Greffe';
 import { Entrants } from './pages/Entrants';
 import { PublicPlan } from './pages/PublicPlan';
 import { Mandat } from './pages/Mandat';
@@ -30,11 +29,14 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/inscription/:token" element={<Manage />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/admin/:id" element={<Admin />} />
-        <Route path="/admin/:id/greffe" element={<Greffe />} />
         <Route path="/mandat" element={<LegacyMandat />} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+if ('serviceWorker' in navigator)
+  void navigator.serviceWorker
+    .getRegistrations()
+    .then((registrations) => Promise.all(registrations.map((r) => r.unregister())))
+    .catch(() => undefined);

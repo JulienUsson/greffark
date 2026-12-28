@@ -1,5 +1,4 @@
 import { normalizeClub } from './categories';
-import type { FinanceTotals } from './greffe';
 
 export type CompetitionStats = {
   archers: number;
@@ -10,7 +9,6 @@ export type CompetitionStats = {
   byCategory: Record<string, number>;
   bySex: Record<string, number>;
   clubs: { club: string; archers: number }[];
-  finance?: FinanceTotals;
 };
 
 type StatsInput = {

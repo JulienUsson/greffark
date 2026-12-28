@@ -55,6 +55,7 @@ const app = createApp({
 if (process.env.NODE_ENV === 'production') {
   app.use('/*', serveStatic({ root: './dist/client' }));
   const index = await readFile('./dist/client/index.html', 'utf8');
+  app.all('/api/*', (c) => c.json({ error: 'Introuvable' }, 404));
   app.get('*', (c) => c.html(index));
 }
 

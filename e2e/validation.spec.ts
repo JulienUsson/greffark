@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { adminLogin, newCompetition, register } from './helpers';
 
-test('à partir de la veille, les nouvelles inscriptions se valident dans Inscrits ou au greffe', async ({ page, request }) => {
+test('à partir de la veille, les nouvelles inscriptions se valident dans Inscrits', async ({ page, request }) => {
   const tomorrow = new Date(Date.now() + 24 * 3_600_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
   const competition = await newCompetition(request, { startDate: tomorrow, reviewDays: 1 });
   const [d1] = competition.departs;
@@ -22,12 +22,4 @@ test('à partir de la veille, les nouvelles inscriptions se valident dans Inscri
   await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Voir toutes les inscriptions' }).click();
   await expect(row.locator('.pill', { hasText: 'Inscrit' })).toBeVisible();
-
-  await page.goto(`/admin/${competition.id}/greffe`);
-  const greffeRow = page.locator('.greffe-row', { hasText: 'RETARD' });
-  await expect(greffeRow.locator('.pill', { hasText: 'Inscription à valider' })).toBeVisible();
-  await expect(greffeRow.getByRole('button', { name: /^Encaisser/ })).toHaveCount(0);
-  await greffeRow.getByRole('button', { name: "Valider l'inscription" }).click();
-  await expect(greffeRow.getByRole('button', { name: /^Encaisser/ })).toBeVisible();
-  await expect(greffeRow.locator('.pill', { hasText: 'Inscription à valider' })).toHaveCount(0);
 });

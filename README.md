@@ -8,7 +8,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Inscriptions groupées : famille, entraîneur ou club inscrivent plusieurs archers dans le même formulaire, avec une seule adresse email et un récapitulatif unique (lien personnel de chaque archer, montant total).
 - Places restantes affichées **par départ et par blason**, calculées à partir des cibles réellement disponibles.
 - Liste d'attente avec confirmation : quand une place se libère, elle est réservée au premier archer en attente dont le blason rentre, qui reçoit un email pour la confirmer ou la refuser depuis sa page d'inscription. Sans réponse dans le délai (48 h par défaut, réglable dans les paramètres du concours : 12, 24, 48 ou 72 h), elle passe à l'archer suivant et le premier est prévenu. Une place réservée compte dans la capacité du départ mais n'apparaît pas sur le plan avant d'être confirmée. Si le délai dépasse le début du concours, ou si le réglage est sur « Inscrire automatiquement le suivant », l'archer est inscrit directement, comme avant.
-- Validation manuelle près du concours : à partir de la veille (réglable dans les paramètres : jamais, le jour même, la veille, 2, 3 ou 7 jours avant), les nouvelles inscriptions du formulaire, les départs ajoutés depuis le lien personnel et les places libérées sur liste d'attente gardent la place mais restent « à valider ». Elles n'apparaissent ni sur le plan, ni dans la liste publique, ni dans les exports Ianseo tant qu'elles ne sont pas validées. Les organisateurs sont prévenus par email (même si les notifications sont désactivées) et un bandeau les signale dans l'administration ; on valide ou refuse dans l'onglet Inscrits, ou on valide au greffe (en ligne). L'archer reçoit un email à la décision ; au refus, la place va au premier de la liste d'attente. Les ajouts faits par l'administration ne sont pas concernés.
+- Validation manuelle près du concours : à partir de la veille (réglable dans les paramètres : jamais, le jour même, la veille, 2, 3 ou 7 jours avant), les nouvelles inscriptions du formulaire, les départs ajoutés depuis le lien personnel et les places libérées sur liste d'attente gardent la place mais restent « à valider ». Elles n'apparaissent ni sur le plan, ni dans la liste publique, ni dans les exports Ianseo tant qu'elles ne sont pas validées. Les organisateurs sont prévenus par email (même si les notifications sont désactivées) et un bandeau les signale dans l'administration ; on valide ou refuse dans l'onglet Inscrits. L'archer reçoit un email à la décision ; au refus, la place va au premier de la liste d'attente. Les ajouts faits par l'administration ne sont pas concernés.
 - Paiement au greffe : l'appli affiche le montant (tarif jeune U11 à U21, adulte, débutant/découverte) mais n'encaisse rien.
 - Lien personnel envoyé par email pour consulter, ajouter ou annuler un départ.
 - Email de rappel aux inscrits avant leur premier départ (1 à 7 jours avant, 3 par défaut, désactivable) : départs avec jour, heure du greffe et cible, lieu et itinéraire, montant à régler, moyens de paiement et lien pour se désister. Envoyé une seule fois par archer, à partir de 9 h, sauf à ceux inscrits dans la fenêtre du rappel (ils viennent de recevoir leur confirmation).
@@ -23,7 +23,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Saisie en série dans l'administration : tableau ligne par ligne (la licence suffit quand la base FFTA est importée), collage depuis un tableur ou import d'un CSV, par exemple l'export des réponses du Google Form. Les colonnes sont reconnues par leur en-tête (licence, nom, prénom, sexe, club, arme, catégorie, départs, email, téléphone, trispot) ; les anciennes catégories (cadet, vétéran…) et les codes du type `S1HCL` sont compris. Chaque ligne est enregistrée séparément et les lignes en erreur restent à corriger.
 - Ajout manuel d'archers depuis l'administration (inscription par téléphone ou sur place) : email facultatif, toutes catégories, même inscriptions fermées, avec option pour inscrire sur un départ complet. Une licence déjà inscrite reçoit les départs ajoutés.
 - Base des licenciés FFTA facultative : le formulaire se complète à partir de la licence et du nom, et la liste des inscrits signale les licences à contrôler.
-- Mode greffe le jour du concours (`/admin/<id>/greffe`) : pointage, encaissement, recherche rapide des archers, bilan financier, utilisable hors ligne (voir [Greffe](#greffe)).
+- Le jour du concours, tout se passe dans Ianseo (voir [Le jour du concours](#le-jour-du-concours)) : Greffark lui fournit le concours prêt à l'emploi, tarifs compris.
 - Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, archivage après le concours.
 
 ## Règles de placement
@@ -94,7 +94,7 @@ npm run db:generate # nouvelle migration après une modification de src/server/d
 
 Les migrations sont appliquées automatiquement au démarrage du serveur.
 
-Tests dans le navigateur (Playwright, dossier `e2e/`) : inscription depuis le formulaire avec la page personnelle, greffe avec recherche, pointage et paiements hors ligne puis synchronisation, liste d'attente avec confirmation de la place, validation manuelle près du concours, édition manuelle du plan et avertissements. Ils démarrent le serveur construit (`npm run build`) sur le port 3100 avec une base Postgres **vidée à chaque lancement** (`E2E_DATABASE_URL`, par défaut `postgres://postgres:postgres@127.0.0.1:5432/greffark_e2e`) : ne jamais la pointer vers une vraie base.
+Tests dans le navigateur (Playwright, dossier `e2e/`) : inscription depuis le formulaire avec la page personnelle, liste d'attente avec confirmation de la place, validation manuelle près du concours, édition manuelle du plan et avertissements. Ils démarrent le serveur construit (`npm run build`) sur le port 3100 avec une base Postgres **vidée à chaque lancement** (`E2E_DATABASE_URL`, par défaut `postgres://postgres:postgres@127.0.0.1:5432/greffark_e2e`) : ne jamais la pointer vers une vraie base.
 
 ```sh
 npx playwright install chromium
@@ -153,13 +153,11 @@ Ensuite :
 - **Formulaire** : la licence et le nom se saisissent en premier ; dès qu'ils correspondent, le prénom, le sexe, le club et la catégorie se complètent. Les champs remplis depuis la base sont verrouillés, un bouton « Corriger » les déverrouille, et la catégorie reste modifiable (surclassement). Dans l'administration, « Ajouter un archer » se complète de la même façon avec la licence seule. La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
 - **Inscrits** : chaque licence porte un badge « Licence vérifiée », « Licence inconnue », « Nom différent » ou « Licence non valide » (licence que la FFTA ne signale pas comme valide pour concourir), et la catégorie FFTA quand elle diffère de celle choisie (sauf débutant et découverte).
 - **Recherche des licenciés** (administration seulement) : « Rechercher un licencié » sur la carte de la base, et « Retrouver une licence dans la base FFTA » dans « Ajouter un archer » pour un archer qui n'a pas son numéro. On cherche par nom (accents et espaces ignorés) ou début de licence, et on filtre par prénom, club, sexe, catégorie de la saison et licence valide ou non. « Choisir » reporte la licence dans le formulaire, qui se complète.
-- **Greffe** : chaque archer porte le même badge, et le bouton « Licence » ouvre un encadré avec la licence, le nom, l'année de naissance, le club et la catégorie connus de la FFTA. Il s'ouvre tout seul quand la recherche ne trouve plus qu'un archer : on le compare à la licence avec photo qu'il présente (application ou attestation FFTA). La base FFTA ne contient pas de photo, et Greffark n'en stocke pas.
 
 Protection des données :
 
 - seuls la licence, le nom, le prénom, le sexe, l'année de naissance, le club et le statut sont gardés ; la date de naissance complète n'est pas stockée ;
 - la recherche publique ne répond que si la licence **et** le nom correspondent, ne renvoie jamais l'année de naissance, et est limitée à 20 recherches par adresse IP toutes les 10 minutes ; la recherche par nom, club ou catégorie est réservée aux administrateurs ;
-- les données du greffe (dont l'année de naissance quand la base est importée) restent en cache sur l'appareil du greffe pour le mode hors ligne : se déconnecter de l'administration à la fin du concours sur un appareil partagé ;
 - la base est commune à tous les concours ; « Supprimer la base » l'efface à tout moment, et elle est effacée quand le dernier concours en cours est archivé.
 
 Le fichier est confié par la FFTA aux organisateurs pour Ianseo : vérifier que les conditions de l'espace dirigeant permettent cet usage avant de l'importer.
@@ -170,7 +168,7 @@ Le fichier est confié par la FFTA aux organisateurs pour Ianseo : vérifier que
 
 Administration Greffark ⇒ Exports ⇒ « Télécharger le concours Ianseo (.ianseo) », puis dans Ianseo : Compétition ⇒ Import d'une compétition.
 
-Le fichier contient tout le concours : règlement français salle 18 m sélectif (divisions, catégories, épreuves et blasons d'Ianseo), nom, dates, lieu et organisateur, un départ par départ Greffark avec son nom, son jour, ses horaires et son nombre de cibles, les clubs et les archers inscrits sur leur cible avec leur blason (trispot compris).
+Le fichier contient tout le concours : règlement français salle 18 m sélectif (divisions, catégories, épreuves et blasons d'Ianseo), nom, dates, lieu et organisateur, un départ par départ Greffark avec son nom, son jour, ses horaires et son nombre de cibles, les clubs, les archers inscrits sur leur cible avec leur blason (trispot compris), et les tarifs (jeune, adulte, débutant) pour chaque catégorie, repris dans Participants ⇒ Accréditation ⇒ Configuration des paiements.
 
 - Le concours porte le code `GRF<numéro>` (ex. `GRF001`). Réimporter le fichier remplace dans Ianseo le concours de même code, **scores compris** : à faire avant le début des tirs.
 - Les codes clubs sont ceux de la base des licenciés FFTA importée dans Greffark (`CountryCode`) ; sans elle, ou pour un club absent, un code est fabriqué à partir du nom du club. Les dates de naissance ne sont pas exportées.
@@ -199,7 +197,7 @@ Pour réimporter une liste mise à jour, cocher l'option d'écrasement des arche
 
 Testé avec Ianseo 2025-02-10 : départs, cibles et blasons (40 cm, 60 cm, 80 cm, débutant, trispot classique et poulies) arrivent correctement.
 
-Le paiement se pointe au greffe dans Ianseo : Participants ⇒ Accréditation ⇒ Gestion des tarifs / État des paiements.
+Dans un concours créé à la main, les tarifs se saisissent dans Participants ⇒ Accréditation ⇒ Configuration des paiements.
 
 ## Déploiement sur Azure
 
@@ -310,17 +308,15 @@ L'application accède au stockage par son identité managée, avec le rôle Stor
 - Le workflow GitHub Actions « Surveillance » l'appelle toutes les 15 minutes (trois essais à une minute d'intervalle) et échoue si le site ne répond pas `ok`. GitHub envoie alors un email à la personne qui a modifié le workflow en dernier (réglable dans Settings ⇒ Notifications ⇒ Actions). Il ne fait rien quand `paused = true` dans `infra/terraform.tfvars`, et se lance aussi à la main depuis l'onglet Actions. GitHub désactive les workflows planifiés d'un dépôt public sans activité depuis 60 jours : il suffit de le réactiver dans l'onglet Actions.
 - L'application envoie elle-même un email aux adresses de `ALERT_EMAILS` (par défaut celles de `ADMIN_EMAILS`) quand la sauvegarde automatique échoue, au plus une fois par jour tant que la panne dure, puis un email quand elle fonctionne à nouveau.
 
-## Greffe
+## Le jour du concours
 
-Le bouton « Greffe » de l'administration ouvre une page pensée pour une tablette ou un téléphone au greffe :
+Le greffe se tient dans Ianseo, qui tourne en local et n'a pas besoin d'Internet :
 
-- un onglet par départ (celui du jour est ouvert d'abord) ;
-- la recherche, toujours en haut de l'écran et prête à la saisie : nom, prénom, club ou licence, sans se soucier des accents ni des majuscules, et avec plusieurs débuts de mots (« dur pa » trouve DURAND Paul). Elle cherche d'abord sur le départ ouvert, puis sur les autres départs pour un archer qui s'est trompé de départ (le départ est alors affiché). Quand il ne reste qu'un archer, il est mis en avant avec son encadré « Licence ». Échap vide la recherche ; après un encaissement, elle se vide et reprend la main pour l'archer suivant. « À pointer » n'affiche que les archers pas encore pointés du départ ;
-- « Pointer présent » et « Encaisser » sur chaque archer : le montant est le tarif de sa catégorie, et le moyen de paiement est choisi parmi ceux du mandat, plus « Offert » (0 €). Encaisser propose aussi les autres départs non payés de l'archer et le pointe présent ;
-- en haut du départ : présents, encaissé, reste à encaisser sur les présents, absents ;
-- le bilan financier du concours (attendu, encaissé par moyen de paiement et par départ, reste à encaisser) et le récapitulatif CSV pour le trésorier, aussi dans le tableau de bord et les exports. À l'archivage, les totaux sont gardés dans l'historique de l'administration, sans être publiés.
+- Participants ⇒ Accréditation : recherche de l'archer, pointage des présents (compteurs présents / absents) et paiement, au tarif de sa catégorie repris de Greffark ;
+- Participants ⇒ Accréditation ⇒ État du paiement des compétiteurs : qui a payé ;
+- le total encaissé est affiché sur la page d'accréditation.
 
-Hors ligne : une fois le greffe ouvert en ligne sur un appareil, la page et les données des inscrits restent disponibles sans réseau (service worker et stockage du navigateur). Le pointage et les paiements faits hors ligne sont gardés sur l'appareil et envoyés dès que le réseau revient ; le badge en haut indique les actions en attente. Plusieurs appareils peuvent tenir le greffe en même temps : pour chaque archer, la dernière action faite l'emporte. La déconnexion de l'administration efface ces données de l'appareil (après confirmation s'il reste des actions non envoyées).
+Greffark ne gère ni le pointage ni l'encaissement, pour ne pas faire double emploi avec Ianseo. Une inscription de dernière minute se fait dans Greffark (Ajouter un archer) avant l'import, ou directement dans Ianseo après.
 
 ## Après le concours
 
