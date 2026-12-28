@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageCategoryFor, canParticipate, checkLicence, normalizeName, sameName, seasonYear } from './licence';
+import { ageCategoryFor, canParticipate, checkLicence, closeName, normalizeName, sameName, seasonYear } from './licence';
 
 describe('saison et catégories FFTA', () => {
   it('commence la saison au 1er septembre', () => {
@@ -28,11 +28,28 @@ describe('saison et catégories FFTA', () => {
 
 describe('comparaison des noms', () => {
   it('ignore la casse, les accents, les espaces et les tirets', () => {
-    expect(normalizeName("Le Bœuf-D'Hérouville")).toBe('LEBUFDHEROUVILLE');
+    expect(normalizeName("Le Bœuf-D'Hérouville")).toBe('LEBOEUFDHEROUVILLE');
     expect(sameName('lefèvre', 'LEFEVRE')).toBe(true);
     expect(sameName('Saint Jean', 'SAINT-JEAN')).toBe(true);
     expect(sameName('Martin', 'Martins')).toBe(false);
     expect(sameName('', '')).toBe(false);
+  });
+
+  it('tolère une faute de frappe et un nom composé incomplet dans le formulaire public', () => {
+    expect(normalizeName('Le Bœuf')).toBe('LEBOEUF');
+    expect(closeName('le-fevre', 'LEFÈVRE')).toBe(true);
+    expect(closeName('Lefebre', 'LEFEVRE')).toBe(true);
+    expect(closeName('Lfevre', 'LEFEVRE')).toBe(true);
+    expect(closeName('Leferve', 'LEFEVRE')).toBe(true);
+    expect(closeName('Martins', 'MARTIN')).toBe(true);
+    expect(closeName('Dupont', 'DUPONT-MARTIN')).toBe(true);
+    expect(closeName('Dupont Martin', 'DUPONT')).toBe(true);
+    expect(closeName('Delacroix-Dupond', 'DELACROIX-DUPONT')).toBe(true);
+    expect(closeName('Le', 'LE GALL')).toBe(false);
+    expect(closeName('Roy', 'RAY')).toBe(false);
+    expect(closeName('Durand', 'DUPONT')).toBe(false);
+    expect(closeName('Bernard', 'BERTRAND')).toBe(false);
+    expect(closeName('', 'MARTIN')).toBe(false);
   });
 });
 

@@ -150,7 +150,7 @@ La base est commune à tous les concours, sur la page d'accueil de l'administrat
 
 Ensuite :
 
-- **Formulaire** : la licence et le nom se saisissent en premier ; dès qu'ils correspondent, le prénom, le sexe, le club et la catégorie se complètent. Les champs remplis depuis la base sont verrouillés, un bouton « Corriger » les déverrouille, et la catégorie reste modifiable (surclassement). Dans l'administration, « Ajouter un archer » se complète de la même façon avec la licence seule. La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
+- **Formulaire** : la licence et le nom se saisissent en premier ; dès qu'ils correspondent (casse, accents, espaces et tirets ignorés, une faute de frappe tolérée, deux pour un nom long, et un seul des noms d'un nom composé suffit), le prénom, le sexe, le club et la catégorie se complètent. Les champs remplis depuis la base sont verrouillés, un bouton « Corriger » les déverrouille, et la catégorie reste modifiable (surclassement). Dans l'administration, « Ajouter un archer » se complète de la même façon avec la licence seule. La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
 - **Inscrits** : chaque licence porte un badge « Licence vérifiée », « Licence inconnue », « Nom différent » ou « Licence non valide » (licence que la FFTA ne signale pas comme valide pour concourir), et la catégorie FFTA quand elle diffère de celle choisie (sauf débutant et découverte).
 - **Recherche des licenciés** (administration seulement) : « Rechercher un licencié » sur la carte de la base, et « Retrouver une licence dans la base FFTA » dans « Ajouter un archer » pour un archer qui n'a pas son numéro. On cherche par nom (accents et espaces ignorés) ou début de licence, et on filtre par prénom, club, sexe, catégorie de la saison et licence valide ou non. « Choisir » reporte la licence dans le formulaire, qui se complète.
 
@@ -327,7 +327,7 @@ Pour le concours suivant : Administration ⇒ « Nouveau concours », en reprena
 ## Sécurité
 
 - Administration : session signée valable 12 h, requêtes d'écriture refusées si elles ne viennent pas de Greffark lui-même (en-têtes `Origin` / `Sec-Fetch-Site`), taille des envois limitée (2 Mo, 64 Mo pour la base FFTA, 128 Mo pour une sauvegarde).
-- Formulaire public : 20 inscriptions par heure et par connexion, 5 demandes de renvoi de lien par 10 minutes et au plus 3 emails par heure vers un même archer, 20 recherches de licence par 10 minutes. Une licence présente dans la base FFTA doit correspondre au nom saisi.
+- Formulaire public : 20 inscriptions par heure et par connexion, 5 demandes de renvoi de lien par 10 minutes et au plus 3 emails par heure vers un même archer, 20 recherches de licence par 10 minutes. Une licence présente dans la base FFTA doit correspondre au nom saisi, à une faute de frappe près ; le nom est alors enregistré avec l'orthographe de la FFTA.
 - En-têtes de sécurité sur toutes les pages (CSP, HSTS, `frame-ancestors 'none'`, `nosniff`) ; les images envoyées par les organisateurs (SVG compris) sont servies dans un bac à sable sans script.
 - Export CSV : les cellules commençant par `=`, `+`, `-` ou `@` sont neutralisées pour qu'un tableur ne les exécute pas.
 - Le conteneur tourne avec l'utilisateur `node`, sans droits root.

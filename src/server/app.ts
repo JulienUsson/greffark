@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
 import { ianseoCompetition } from './ianseoCompetition';
-import { AGE_CODES, canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
+import { AGE_CODES, canParticipate, ageCategoryFor, checkLicence, closeName, seasonYear } from '../shared/licence';
 import { allowedCategories, ARCHERS_PER_BUTTE, cityOf, deadlinePassed, needsReview, parisToday, splitList, toTimeInput } from '../shared/mandat';
 import { computeStats, slugify } from '../shared/stats';
 import { adminAuth, type AuthConfig } from './auth';
@@ -559,11 +559,13 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const known = await db.select().from(licensees).where(inArray(licensees.licence, licences));
     for (const a of body.archers) {
       const licensee = known.find((l) => l.licence === normalizeLicence(a.licence));
-      if (licensee && !sameName(a.lastName, licensee.lastName))
+      if (!licensee) continue;
+      if (!closeName(a.lastName, licensee.lastName))
         throw new HttpError(
           400,
           `${who(a)}la licence ${licensee.licence} ne correspond pas à ce nom dans la base FFTA. Vérifiez le numéro, ou contactez l'organisateur.`,
         );
+      a.lastName = licensee.lastName;
     }
     const already = await db
       .select({ licence: archers.licence })
@@ -642,7 +644,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         .select()
         .from(licensees)
         .where(eq(licensees.licence, normalizeLicence(body.licence)));
-      if (!licensee || !sameName(body.lastName, licensee.lastName)) throw new HttpError(404, 'Licence introuvable ou nom différent');
+      if (!licensee || !closeName(body.lastName, licensee.lastName)) throw new HttpError(404, 'Licence introuvable ou nom différent');
       const competition = body.competition ? (await db.select().from(competitions).where(eq(competitions.slug, body.competition)))[0] : undefined;
       return c.json({
         lastName: licensee.lastName,

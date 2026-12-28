@@ -595,15 +595,27 @@ describe('base des licenciés FFTA', () => {
     expect((await (await app.request(C)).json()).settings.licenceLookup).toBe(true);
   });
 
-  it('complète le formulaire seulement avec la licence et le nom exacts, sans la date de naissance', async () => {
+  it('complète le formulaire avec la licence et un nom proche, sans la date de naissance', async () => {
     await upload(await adminCookie());
     await db.update(schema.competitions).set({ registrationDeadline: '2026-11-15' });
     const res = await lookup({ licence: '777 001a', lastName: 'lefevre' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ lastName: 'LEFÈVRE', firstName: 'Léa', sex: 'F', club: "Ar'Club Land", ageCategory: 'U18', canParticipate: true });
+    expect((await lookup({ licence: '777001A', lastName: 'Le-Febvre' })).status).toBe(200);
     expect((await lookup({ licence: '777001A', lastName: 'Martin' })).status).toBe(404);
     expect((await lookup({ licence: '999999Z', lastName: 'Lefèvre' })).status).toBe(404);
     expect((await (await lookup({ licence: '777002B', lastName: 'Durand' })).json()).canParticipate).toBe(false);
+  });
+
+  it('corrige une faute de frappe dans le nom à l’inscription et refuse un autre nom', async () => {
+    const cookie = await adminCookie();
+    await upload(cookie);
+    expect((await register({ licence: '777001A', lastName: 'lefebre', ageCategory: 'U18', sex: 'F' })).status).toBe(201);
+    const [archer] = await db.select().from(schema.archers).where(eq(schema.archers.licence, '777001A'));
+    expect(archer!.lastName).toBe('LEFÈVRE');
+    const refused = await register({ licence: '777002B', lastName: 'Dupont' });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toMatch(/ne correspond pas à ce nom/);
   });
 
   it('limite le nombre de recherches par adresse', async () => {
