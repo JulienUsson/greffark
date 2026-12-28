@@ -76,6 +76,7 @@ export function FaceBadge({ face }: { face: Face }) {
 
 export function StatusPill({ status }: { status: EntryStatus }) {
   if (status === 'confirmed') return <span className="pill ok">Inscrit</span>;
+  if (status === 'offered') return <span className="pill offer">Place proposée</span>;
   if (status === 'waiting') return <span className="pill warn">Liste d'attente</span>;
   return <span className="pill muted">Annulé</span>;
 }

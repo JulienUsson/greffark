@@ -91,7 +91,7 @@ export function AddArcher({ competitionId, departs, onDone }: { competitionId: n
         body: { ...form, trispot: canTrispot && form.trispot, departIds, force, sendEmail: sendEmail && form.email !== '' },
       });
       const statuses = res.archer.entries.map(
-        (x) => `${x.label} : ${x.status === 'confirmed' ? 'inscrit' : x.status === 'waiting' ? "liste d'attente" : 'annulé'}`,
+        (x) => `${x.label} : ${x.status === 'confirmed' ? 'inscrit' : x.status === 'waiting' || x.status === 'offered' ? "liste d'attente" : 'annulé'}`,
       );
       const who = `${res.archer.lastName.toUpperCase()} ${res.archer.firstName}`;
       setMessage({

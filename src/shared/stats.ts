@@ -33,12 +33,12 @@ export function computeStats({ departs, archers, entries }: StatsInput): Competi
   return {
     archers: present.length,
     entries: confirmed.length,
-    waiting: entries.filter((e) => e.status === 'waiting').length,
+    waiting: entries.filter((e) => e.status === 'waiting' || e.status === 'offered').length,
     departs: departs.map((d) => ({
       label: d.label,
       capacity: d.capacity,
       confirmed: confirmed.filter((e) => e.departId === d.id).length,
-      waiting: entries.filter((e) => e.departId === d.id && e.status === 'waiting').length,
+      waiting: entries.filter((e) => e.departId === d.id && (e.status === 'waiting' || e.status === 'offered')).length,
     })),
     byWeapon: tally(present.map((a) => a.weapon)),
     byCategory: tally(present.map((a) => a.ageCategory)),

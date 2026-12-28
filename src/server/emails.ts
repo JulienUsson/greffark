@@ -20,6 +20,24 @@ function describe(archer: Archer): string {
   return `${weapon}, ${category} ${archer.sex === 'F' ? 'femme' : 'homme'}, ${FACE_LABELS[archerFace(archer)].toLowerCase()}`;
 }
 
+export function waitingHint(settings: Pick<Competition, 'waitlistConfirmHours'>, who: 'vous' | 'groupe'): string {
+  const hours = settings.waitlistConfirmHours;
+  if (!hours) {
+    return who === 'vous'
+      ? "Si une place se libère sur un départ où vous êtes en liste d'attente, vous serez inscrit automatiquement et prévenu par email."
+      : "Si une place se libère sur un départ en liste d'attente, l'archer sera inscrit automatiquement et vous serez prévenu par email.";
+  }
+  return who === 'vous'
+    ? `Si une place se libère sur un départ où vous êtes en liste d'attente, vous recevrez un email pour la confirmer : vous aurez ${hours} h pour le faire, sinon elle sera proposée à l'archer suivant.`
+    : `Si une place se libère sur un départ en liste d'attente, vous recevrez un email pour la confirmer : vous aurez ${hours} h pour le faire, sinon elle sera proposée à l'archer suivant.`;
+}
+
+export function formatDeadline(date: Date): string {
+  return new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+    .format(date)
+    .replace(':', ' h ');
+}
+
 const greffeQr = (publicUrl: string, archer: Archer) =>
   qrCode(`${publicUrl}/api/registrations/${archer.token}/qr.png`, 'Présentez ce QR code au greffe : il vous pointe et enregistre votre paiement plus vite.');
 
@@ -46,7 +64,7 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
   const lines = list
     .filter(({ entry }) => entry.status !== 'cancelled')
     .sort((a, b) => a.depart.position - b.depart.position)
-    .map(({ entry, depart }) => `- ${depart.label} : ${entry.status === 'confirmed' ? 'inscrit' : "en liste d'attente"}`);
+    .map(({ entry, depart }) => `- ${depart.label} : ${entry.status === 'confirmed' ? 'inscrit' : entry.status === 'offered' ? 'place proposée, à confirmer' : "en liste d'attente"}`);
   const confirmed = list.filter(({ entry }) => entry.status === 'confirmed').length;
   const total = price === null ? null : price * confirmed;
   const waiting = list.some(({ entry }) => entry.status === 'waiting');
@@ -59,7 +77,7 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
       archerCard({ name: archerName(archer), details: archerDetails(archer), departs: activeDeparts(list) }),
       confirmed > 0 ? totalBox('À régler au greffe à votre arrivée', formatPrice(total)) : '',
       confirmed > 0 ? greffeQr(publicUrl, archer) : '',
-      waiting ? note("Si une place se libère sur un départ où vous êtes en liste d'attente, vous serez inscrit automatiquement et prévenu par email.") : '',
+      waiting ? note(waitingHint(settings, 'vous')) : '',
       button(manageLink(publicUrl, archer), 'Consulter ou modifier mon inscription'),
       note("Ce lien est personnel : il permet aussi d'annuler l'inscription pour libérer la place."),
     ].join(''),
@@ -80,7 +98,7 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
       '',
       confirmed > 0 ? `À régler au greffe à votre arrivée : ${formatPrice(total)}.` : '',
       list.some(({ entry }) => entry.status === 'waiting')
-        ? "Si une place se libère sur un départ où vous êtes en liste d'attente, vous serez inscrit automatiquement et prévenu par email."
+        ? waitingHint(settings, 'vous')
         : '',
       '',
       `Pour consulter, modifier ou annuler votre inscription : ${manageLink(publicUrl, archer)}`,
@@ -103,7 +121,7 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
       ...list
         .filter(({ entry }) => entry.status !== 'cancelled')
         .sort((a, b) => a.depart.position - b.depart.position)
-        .map(({ entry, depart }) => `- ${depart.label} : ${entry.status === 'confirmed' ? 'inscrit' : "en liste d'attente"}`),
+        .map(({ entry, depart }) => `- ${depart.label} : ${entry.status === 'confirmed' ? 'inscrit' : entry.status === 'offered' ? 'place proposée, à confirmer' : "en liste d'attente"}`),
       `Consulter, modifier ou annuler : ${manageLink(publicUrl, archer)}`,
       '',
     ];
@@ -124,7 +142,7 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
         }),
       ),
       totalBox('À régler au greffe à votre arrivée', formatPrice(total)),
-      waiting ? note("Si une place se libère sur un départ en liste d'attente, l'archer sera inscrit automatiquement et vous serez prévenu par email.") : '',
+      waiting ? note(waitingHint(settings, 'groupe')) : '',
       note('Chaque lien est personnel à un archer : il permet de modifier ou d’annuler son inscription.'),
       note('Le QR code de chaque archer, à présenter au greffe, est sur sa page personnelle et dans l’email de rappel avant le concours.'),
     ].join(''),
@@ -141,7 +159,7 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
       ...blocks,
       `À régler au greffe à votre arrivée : ${formatPrice(total)}.`,
       items.some(({ list }) => list.some(({ entry }) => entry.status === 'waiting'))
-        ? "Si une place se libère sur un départ en liste d'attente, l'archer sera inscrit automatiquement et vous serez prévenu par email."
+        ? waitingHint(settings, 'groupe')
         : '',
     ]
       .filter((l, i, all) => !(l === '' && all[i - 1] === ''))
@@ -175,6 +193,66 @@ export function promotionMail(settings: Competition, archer: Archer, depart: Dep
       `À régler au greffe à votre arrivée : ${formatPrice(price)} pour ce départ.`,
       '',
       `Si vous ne pouvez plus venir, merci d'annuler pour libérer la place : ${manageLink(publicUrl, archer)}`,
+    ].join('\n'),
+  };
+}
+
+export function offerMail(settings: Competition, archer: Archer, depart: Depart, expiresAt: Date, publicUrl: string): Mail {
+  const price = priceFor(archer.ageCategory, pricesOf(settings));
+  const deadline = formatDeadline(expiresAt);
+  const html = layout(settings, publicUrl, {
+    preheader: `Une place s'est libérée au ${depart.label} : confirmez-la avant ${deadline}.`,
+    heading: 'Une place vous attend',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(
+        `Une place s'est libérée au <strong>${esc(depart.label)}</strong> et elle vous est réservée. Confirmez-la avant le <strong>${esc(deadline)}</strong> : passé ce délai, elle sera proposée à l'archer suivant de la liste d'attente.`,
+      ),
+      archerCard({ name: archerName(archer), details: archerDetails(archer), departs: [{ label: depart.label, position: depart.position, confirmed: false, detail: `à confirmer avant le ${deadline}` }] }),
+      button(manageLink(publicUrl, archer), 'Confirmer ou refuser la place'),
+      totalBox('À régler au greffe pour ce départ', formatPrice(price)),
+      note("Vous ne pouvez plus venir ? Refusez la place depuis le même lien : elle ira tout de suite à l'archer suivant."),
+    ].join(''),
+  });
+  return {
+    to: archer.email,
+    subject: `Place disponible à confirmer — ${depart.label} — ${settings.name}`,
+    html,
+    text: [
+      `Bonjour ${archer.firstName},`,
+      '',
+      `Une place s'est libérée au ${depart.label} du concours « ${settings.name} » et elle vous est réservée.`,
+      `Confirmez-la avant le ${deadline} : passé ce délai, elle sera proposée à l'archer suivant de la liste d'attente.`,
+      '',
+      `Confirmer ou refuser : ${manageLink(publicUrl, archer)}`,
+      `À régler au greffe pour ce départ : ${formatPrice(price)}.`,
+    ].join('\n'),
+  };
+}
+
+export function offerExpiredMail(settings: Competition, archer: Archer, depart: Depart, publicUrl: string): Mail {
+  const html = layout(settings, publicUrl, {
+    preheader: `La place proposée au ${depart.label} n'a pas été confirmée à temps.`,
+    heading: 'Délai de confirmation dépassé',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(
+        `La place qui vous était proposée au <strong>${esc(depart.label)}</strong> n'a pas été confirmée dans le délai : elle a été proposée à l'archer suivant de la liste d'attente.`,
+      ),
+      paragraph("Vous pouvez vous remettre en liste d'attente depuis votre page d'inscription, tant que les inscriptions sont ouvertes."),
+      button(manageLink(publicUrl, archer), 'Mon inscription'),
+    ].join(''),
+  });
+  return {
+    to: archer.email,
+    subject: `Place non confirmée — ${depart.label} — ${settings.name}`,
+    html,
+    text: [
+      `Bonjour ${archer.firstName},`,
+      '',
+      `La place qui vous était proposée au ${depart.label} du concours « ${settings.name} » n'a pas été confirmée dans le délai : elle a été proposée à l'archer suivant de la liste d'attente.`,
+      '',
+      `Vous pouvez vous remettre en liste d'attente depuis votre page d'inscription : ${manageLink(publicUrl, archer)}`,
     ].join('\n'),
   };
 }
@@ -327,7 +405,7 @@ export function reminderMail(
       `Le concours « ${settings.name} » approche. Voici votre récapitulatif.`,
       '',
       ...active.map(
-        (item) => `- ${item.depart.label} : ${item.entry.status === 'confirmed' ? 'inscrit' : "en liste d'attente"}${detail(item) ? ` (${detail(item)})` : ''}`,
+        (item) => `- ${item.depart.label} : ${item.entry.status === 'confirmed' ? 'inscrit' : item.entry.status === 'offered' ? 'place proposée, à confirmer' : "en liste d'attente"}${detail(item) ? ` (${detail(item)})` : ''}`,
       ),
       '',
       settings.venue || settings.address ? `Lieu : ${[settings.venue, settings.address].filter(Boolean).join(' — ')}` : '',
@@ -347,7 +425,7 @@ export type Fill = { label: string; confirmed: number; capacity: number; waiting
 export type OrganizerEvent =
   | { kind: 'inscription'; items: { archer: Archer; list: { entry: Entry; depart: Depart }[] }[] }
   | { kind: 'ajout'; archer: Archer; depart: Depart; status: EntryStatus }
-  | { kind: 'desistement'; archer: Archer; depart: Depart; promoted: { archer: Archer; depart: Depart }[] };
+  | { kind: 'desistement'; archer: Archer; depart: Depart; promoted: { archer: Archer; depart: Depart; offered?: boolean }[] };
 
 export function organizerRecipients(settings: Competition): string {
   const list = splitList(settings.notifyEmails.replace(/;/g, ','));
@@ -355,7 +433,8 @@ export function organizerRecipients(settings: Competition): string {
 }
 
 const plainName = (archer: Archer) => `${archer.lastName.toUpperCase()} ${archer.firstName}`;
-const statusLabel = (status: EntryStatus) => (status === 'confirmed' ? 'inscrit' : status === 'waiting' ? "liste d'attente" : 'annulé');
+const statusLabel = (status: EntryStatus) =>
+  status === 'confirmed' ? 'inscrit' : status === 'offered' ? 'place proposée' : status === 'waiting' ? "liste d'attente" : 'annulé';
 const fillLines = (fill: Fill[]) => fill.map((f) => `${f.label} : ${f.confirmed}/${f.capacity} inscrits${f.waiting ? `, ${f.waiting} en attente` : ''}`);
 const adminLink = (publicUrl: string, settings: Competition) => `${publicUrl.replace(/\/$/, '')}/admin/${settings.id}`;
 
@@ -392,7 +471,11 @@ export function organizerMail(settings: Competition, event: OrganizerEvent, fill
     subject = `Désistement — ${plainName(event.archer)} — ${event.depart.label}`;
     lines = [
       `${plainName(event.archer)} (${event.archer.club}) s'est désisté du ${event.depart.label}.`,
-      ...event.promoted.map((p) => `${plainName(p.archer)} (${p.archer.club}) passe de la liste d'attente aux inscrits du ${p.depart.label}.`),
+      ...event.promoted.map((p) =>
+        p.offered
+          ? `La place est proposée à ${plainName(p.archer)} (${p.archer.club}), premier de la liste d'attente du ${p.depart.label}, qui doit la confirmer.`
+          : `${plainName(p.archer)} (${p.archer.club}) passe de la liste d'attente aux inscrits du ${p.depart.label}.`,
+      ),
     ];
     cards = lines.map((l) => paragraph(esc(l)));
   }

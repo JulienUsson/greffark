@@ -47,6 +47,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
     publicList: s.publicList,
     publicPlan: s.publicPlan,
     reminderDays: s.reminderDays,
+    waitlistConfirmHours: s.waitlistConfirmHours,
     notifyMode: s.notifyMode,
     notifyEmails: s.notifyEmails,
     registrationDeadline: s.registrationDeadline ?? '',
@@ -162,6 +163,20 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
               ))}
             </select>
             <span className="hint">Horaires du greffe, lieu, montant à régler et lien pour se désister. Envoyé à partir de 9 h.</span>
+          </label>
+          <label className="field">
+            <span>Place libérée sur liste d'attente</span>
+            <select value={form.waitlistConfirmHours} onChange={(e) => set('waitlistConfirmHours', Number(e.target.value))}>
+              <option value={0}>Inscrire automatiquement le suivant</option>
+              {[12, 24, 48, 72].map((n) => (
+                <option key={n} value={n}>
+                  Le suivant a {n} h pour la confirmer
+                </option>
+              ))}
+            </select>
+            <span className="hint">
+              Sans confirmation dans le délai, la place passe à l'archer suivant. Si le délai dépasse le début du concours, l'archer est inscrit directement.
+            </span>
           </label>
           <label className="field">
             <span>Prévenir les organisateurs</span>
