@@ -67,7 +67,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.AZURE_CLIENT_ID != ''
+      vars.AZURE_PLAN_CLIENT_ID != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -77,7 +77,7 @@ jobs:
       cancel-in-progress: true
     env:
       ARM_USE_OIDC: true
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_admin_emails: ${{ secrets.ADMIN_EMAILS }}
@@ -91,7 +91,7 @@ jobs:
           tofu_version: 1.13.11
           tofu_wrapper: false
       - run: tofu init -input=false -backend-config="resource_group_name=greffark" -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE }}"
-      - run: tofu plan -input=false -lock=false -var "image=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.event.pull_request.base.sha }}"
+      - run: tofu plan -input=false -lock=false -refresh=false -var "image=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.event.pull_request.base.sha }}"
 
   deploy:
     needs: image

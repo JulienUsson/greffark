@@ -41,14 +41,20 @@ mock_provider "azurerm" {
   }
   mock_resource "azurerm_storage_account" {
     defaults = {
-      id                        = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Storage/storageAccounts/greffarkbkabc123"
-      primary_blob_endpoint     = "https://greffarkbkabc123.blob.core.windows.net/"
-      primary_connection_string = "DefaultEndpointsProtocol=https;AccountName=greffarkbkabc123;AccountKey=a2V5;EndpointSuffix=core.windows.net"
+      id                    = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Storage/storageAccounts/greffarkbkabc123"
+      primary_blob_endpoint = "https://greffarkbkabc123.blob.core.windows.net/"
     }
   }
-  mock_data "azurerm_storage_account_blob_container_sas" {
+  mock_resource "azurerm_storage_container" {
     defaults = {
-      sas = "?sv=2023-11-03&sig=abc"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.Storage/storageAccounts/greffarkbkabc123/blobServices/default/containers/sauvegardes"
+    }
+  }
+  mock_resource "azurerm_user_assigned_identity" {
+    defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/greffark/providers/Microsoft.ManagedIdentity/userAssignedIdentities/greffark-app"
+      client_id    = "55555555-5555-5555-5555-555555555555"
+      principal_id = "66666666-6666-6666-6666-666666666666"
     }
   }
   mock_resource "azurerm_container_app_environment_managed_certificate" {
@@ -97,11 +103,6 @@ mock_provider "azuread" {
 mock_provider "azapi" {}
 
 mock_provider "time" {
-  mock_resource "time_rotating" {
-    defaults = {
-      rfc3339 = "2026-12-27T00:00:00Z"
-    }
-  }
   mock_resource "time_static" {
     defaults = {
       rfc3339 = "2026-12-27T00:00:00Z"
@@ -169,8 +170,16 @@ run "after_dns" {
     error_message = "L'URL SMTP est mal construite."
   }
   assert {
-    condition     = contains([for e in azurerm_container_app.greffark[0].template[0].container[0].env : e.name], "BACKUP_URL") && local.backup_url == "https://greffarkbkabc123.blob.core.windows.net/sauvegardes?sv=2023-11-03&sig=abc"
-    error_message = "L'application doit recevoir l'adresse du stockage des sauvegardes."
+    condition     = contains([for e in azurerm_container_app.greffark[0].template[0].container[0].env : e.name], "BACKUP_URL") && local.backup_url == "https://greffarkbkabc123.blob.core.windows.net/sauvegardes"
+    error_message = "L'application doit recevoir l'adresse du stockage des sauvegardes, sans signature d'accès."
+  }
+  assert {
+    condition     = azurerm_container_app.greffark[0].identity[0].type == "UserAssigned" && azurerm_role_assignment.backups.role_definition_name == "Storage Blob Data Contributor" && !azurerm_storage_account.backups.shared_access_key_enabled
+    error_message = "Les sauvegardes doivent passer par l'identité managée, sans clé de compte."
+  }
+  assert {
+    condition     = azurerm_role_assignment.smtp_sender.role_definition_name == "Greffark SMTP" && azurerm_role_assignment.smtp_sender.principal_id == azuread_service_principal.smtp.object_id
+    error_message = "L'envoi SMTP doit utiliser sa propre application avec le rôle restreint."
   }
   assert {
     condition     = contains([for e in azurerm_container_app.greffark[0].template[0].container[0].env : e.name], "SMTP_URL")

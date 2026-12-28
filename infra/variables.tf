@@ -50,3 +50,9 @@ variable "sender_display_name" {
   default     = "Inscriptions"
   description = "Nom affiché comme expéditeur des emails."
 }
+
+variable "smtp_role_name" {
+  type        = string
+  default     = "Greffark SMTP"
+  description = "Rôle personnalisé créé par bootstrap.sh, limité à l'envoi d'emails par SMTP."
+}

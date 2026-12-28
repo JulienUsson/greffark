@@ -14,9 +14,9 @@ locals {
   public_url   = var.dns_ready ? "https://${var.domain}" : "https://${local.azure_fqdn}"
   running      = !var.paused
   database_url = "postgres://greffark:${random_password.postgres.result}@${try(azurerm_postgresql_flexible_server.main[0].fqdn, "")}:5432/greffark?sslmode=require"
-  smtp_user    = "${azurerm_communication_service.main.name}.${azuread_application_registration.greffark.client_id}.${data.azurerm_client_config.current.tenant_id}"
-  backup_url   = "${azurerm_storage_account.backups.primary_blob_endpoint}${azurerm_storage_container.backups.name}${data.azurerm_storage_account_blob_container_sas.backups.sas}"
-  smtp_url     = "smtp://${local.smtp_user}:${urlencode(azuread_application_password.greffark.value)}@smtp.azurecomm.net:587?authMethod=LOGIN"
+  smtp_user    = "${azurerm_communication_service.main.name}.${azuread_application_registration.smtp.client_id}.${data.azurerm_client_config.current.tenant_id}"
+  backup_url   = "${azurerm_storage_account.backups.primary_blob_endpoint}${azurerm_storage_container.backups.name}"
+  smtp_url     = "smtp://${local.smtp_user}:${urlencode(azuread_application_password.smtp.value)}@smtp.azurecomm.net:587?authMethod=LOGIN"
 }
 
 resource "time_static" "oidc_secret" {}
@@ -120,10 +120,27 @@ resource "azurerm_communication_service" "main" {
   data_location       = "France"
 }
 
-resource "azurerm_role_assignment" "smtp" {
+resource "azuread_application_registration" "smtp" {
+  display_name     = "Greffark SMTP"
+  sign_in_audience = "AzureADMyOrg"
+}
+
+resource "azuread_application_password" "smtp" {
+  application_id = azuread_application_registration.smtp.id
+  display_name   = "smtp"
+  end_date       = timeadd(time_static.oidc_secret.rfc3339, "17520h")
+}
+
+resource "azuread_service_principal" "smtp" {
+  client_id = azuread_application_registration.smtp.client_id
+  owners    = [data.azuread_client_config.current.object_id]
+}
+
+resource "azurerm_role_assignment" "smtp_sender" {
   scope                = azurerm_communication_service.main.id
-  role_definition_name = "Contributor"
-  principal_id         = azuread_service_principal.greffark.object_id
+  role_definition_name = var.smtp_role_name
+  principal_id         = azuread_service_principal.smtp.object_id
+  principal_type       = "ServicePrincipal"
 }
 
 resource "azapi_resource_action" "verify_email_domain" {
@@ -150,6 +167,7 @@ resource "azurerm_storage_account" "backups" {
   account_replication_type        = "LRS"
   min_tls_version                 = "TLS1_2"
   allow_nested_items_to_be_public = false
+  shared_access_key_enabled       = false
 
   blob_properties {
     delete_retention_policy {
@@ -167,25 +185,17 @@ resource "azurerm_storage_container" "backups" {
   container_access_type = "private"
 }
 
-resource "time_rotating" "backup_sas" {
-  rotation_days = 365
+resource "azurerm_user_assigned_identity" "greffark" {
+  name                = "greffark-app"
+  resource_group_name = local.rg
+  location            = local.location
 }
 
-data "azurerm_storage_account_blob_container_sas" "backups" {
-  connection_string = azurerm_storage_account.backups.primary_connection_string
-  container_name    = azurerm_storage_container.backups.name
-  https_only        = true
-  start             = time_rotating.backup_sas.rfc3339
-  expiry            = timeadd(time_rotating.backup_sas.rfc3339, "17520h")
-
-  permissions {
-    read   = true
-    add    = true
-    create = true
-    write  = true
-    delete = true
-    list   = true
-  }
+resource "azurerm_role_assignment" "backups" {
+  scope                = azurerm_storage_container.backups.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.greffark.principal_id
+  principal_type       = "ServicePrincipal"
 }
 
 resource "azurerm_container_app_environment" "main" {
@@ -204,7 +214,17 @@ resource "azurerm_container_app" "greffark" {
   resource_group_name          = local.rg
   container_app_environment_id = azurerm_container_app_environment.main.id
   revision_mode                = "Single"
-  depends_on                   = [azurerm_postgresql_flexible_server_database.greffark, azurerm_postgresql_flexible_server_firewall_rule.azure_services]
+  depends_on = [
+    azurerm_postgresql_flexible_server_database.greffark,
+    azurerm_postgresql_flexible_server_firewall_rule.azure_services,
+    azurerm_role_assignment.backups,
+    azurerm_role_assignment.smtp_sender,
+  ]
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.greffark.id]
+  }
 
   secret {
     name  = "db-url"
@@ -228,10 +248,6 @@ resource "azurerm_container_app" "greffark" {
   secret {
     name  = "admin-emails"
     value = var.admin_emails
-  }
-  secret {
-    name  = "backup-url"
-    value = local.backup_url
   }
 
   template {
@@ -280,8 +296,12 @@ resource "azurerm_container_app" "greffark" {
         }
       }
       env {
-        name        = "BACKUP_URL"
-        secret_name = "backup-url"
+        name  = "BACKUP_URL"
+        value = local.backup_url
+      }
+      env {
+        name  = "AZURE_CLIENT_ID"
+        value = azurerm_user_assigned_identity.greffark.client_id
       }
       env {
         name  = "MAIL_FROM"

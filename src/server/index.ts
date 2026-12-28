@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { createApp } from './app';
-import { AzureBlobBackupStore, scheduleBackups } from './backups';
+import { AzureBlobBackupStore, managedIdentityToken, scheduleBackups } from './backups';
 import { schema, seed } from './db';
 import { ConsoleMailer, SmtpMailer } from './mailer';
 import { scheduleMails } from './notifications';
@@ -33,7 +33,7 @@ const oidc = process.env.OIDC_ISSUER
     }
   : undefined;
 
-const backups = process.env.BACKUP_URL ? new AzureBlobBackupStore(process.env.BACKUP_URL) : undefined;
+const backups = process.env.BACKUP_URL ? new AzureBlobBackupStore(process.env.BACKUP_URL, managedIdentityToken()) : undefined;
 if (backups) scheduleBackups(db, backups);
 const publicUrl = env('PUBLIC_URL', 'http://localhost:3000');
 scheduleMails(db, mailer, publicUrl);
