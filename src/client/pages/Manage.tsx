@@ -37,12 +37,12 @@ export function Manage() {
   const confirmed = me.entries.filter((e) => e.status === 'confirmed').length;
   const others = departs.filter((d) => !active.some((e) => e.departId === d.id));
 
-  const act = async (departId: number, method: 'POST' | 'DELETE') => {
-    if (method === 'DELETE' && !confirm('Annuler votre inscription à ce départ ?')) return;
+  const act = async (departId: number, method: 'POST' | 'DELETE', path = '', question = 'Annuler votre inscription à ce départ ?') => {
+    if (method === 'DELETE' && !confirm(question)) return;
     setBusy(departId);
     setError(undefined);
     try {
-      reg.setData(await api<MyRegistration>(`/api/registrations/${token}/departs/${departId}`, { method }));
+      reg.setData(await api<MyRegistration>(`/api/registrations/${token}/departs/${departId}${path}`, { method }));
       pub.reload();
     } catch (err) {
       setError((err as Error).message);
@@ -85,22 +85,56 @@ export function Manage() {
         <h2>Vos départs</h2>
         {active.length === 0 && <p>Vous n'êtes inscrit à aucun départ.</p>}
         <div className="departs">
-          {active.map((e) => (
-            <div key={e.departId} className="depart" style={{ cursor: 'default' }}>
-              <span className="label" style={{ gridColumn: '1 / 3' }}>
-                {e.label} <StatusPill status={e.status} />
-                {e.target && <span className="pill target-pill">Cible {e.target}</span>}
-              </span>
-              <span className="status" style={{ gridColumn: '1 / 3' }}>
-                <button className="danger small" disabled={busy !== undefined} onClick={() => act(e.departId, 'DELETE')}>
-                  Annuler ce départ
-                </button>
-              </span>
-            </div>
-          ))}
+          {active.map((e) =>
+            e.status === 'offered' ? (
+              <div key={e.departId} className="depart offer" style={{ cursor: 'default' }}>
+                <span className="label" style={{ gridColumn: '1 / 3' }}>
+                  {e.label} <StatusPill status={e.status} />
+                </span>
+                <span className="offer-text" style={{ gridColumn: '1 / 3' }}>
+                  Une place s'est libérée et elle vous est réservée
+                  {e.offerExpiresAt ? (
+                    <>
+                      {' '}
+                      jusqu'au <strong>{formatDeadline(e.offerExpiresAt)}</strong>
+                    </>
+                  ) : null}
+                  . Sans réponse, elle sera proposée à l'archer suivant.
+                </span>
+                <span className="status offer-actions" style={{ gridColumn: '1 / 3' }}>
+                  <button className="small" disabled={busy !== undefined} onClick={() => act(e.departId, 'POST', '/accept')}>
+                    Je confirme ma place
+                  </button>
+                  <button
+                    className="secondary small"
+                    disabled={busy !== undefined}
+                    onClick={() => act(e.departId, 'DELETE', '', "Refuser la place ? Elle sera proposée à l'archer suivant et vous quitterez la liste d'attente de ce départ.")}
+                  >
+                    Je refuse
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <div key={e.departId} className="depart" style={{ cursor: 'default' }}>
+                <span className="label" style={{ gridColumn: '1 / 3' }}>
+                  {e.label} <StatusPill status={e.status} />
+                  {e.target && <span className="pill target-pill">Cible {e.target}</span>}
+                </span>
+                <span className="status" style={{ gridColumn: '1 / 3' }}>
+                  <button className="danger small" disabled={busy !== undefined} onClick={() => act(e.departId, 'DELETE')}>
+                    Annuler ce départ
+                  </button>
+                </span>
+              </div>
+            ),
+          )}
         </div>
         {active.some((e) => e.status === 'waiting') && (
-          <p className="hint">Si une place se libère pour votre blason, vous serez inscrit automatiquement et prévenu par email.</p>
+          <p className="hint">
+            {settings.waitlistConfirmHours
+              ? `Si une place se libère pour votre blason, vous recevrez un email pour la confirmer : vous aurez ${settings.waitlistConfirmHours} h pour le faire.`
+              : 'Si une place se libère pour votre blason, vous serez inscrit automatiquement et prévenu par email.'}
+          </p>
         )}
       </div>
       {settings.registrationOpen && others.length > 0 && (
@@ -134,6 +168,12 @@ export function Manage() {
       </div>
     </main>
   );
+}
+
+function formatDeadline(iso: string): string {
+  return new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+    .format(new Date(iso))
+    .replace(':', ' h ');
 }
 
 function CommentEditor({ token, comment, editable, onSaved }: { token: string; comment: string; editable: boolean; onSaved: (comment: string) => void }) {

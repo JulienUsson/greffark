@@ -26,6 +26,7 @@ export const competitions = pgTable('competitions', {
   publicList: boolean('public_list').notNull().default(true),
   publicPlan: boolean('public_plan').notNull().default(false),
   reminderDays: integer('reminder_days').notNull().default(3),
+  waitlistConfirmHours: integer('waitlist_confirm_hours').notNull().default(48),
   notifyMode: text('notify_mode').$type<NotifyMode>().notNull().default('off'),
   notifyEmails: text('notify_emails').notNull().default(''),
   digestSentAt: timestamp('digest_sent_at', { withTimezone: true }),
@@ -130,11 +131,12 @@ export const entries = pgTable(
     paidAmount: integer('paid_amount'),
     paymentMethod: text('payment_method'),
     paidChangedAt: timestamp('paid_changed_at', { withTimezone: true }),
+    offerExpiresAt: timestamp('offer_expires_at', { withTimezone: true }),
   },
   (t) => [unique().on(t.archerId, t.departId)],
 );
 
-export type EntryStatus = 'confirmed' | 'waiting' | 'cancelled';
+export type EntryStatus = 'confirmed' | 'offered' | 'waiting' | 'cancelled';
 export type NotifyMode = 'off' | 'each' | 'daily';
 export type AssetKind = 'header-left' | 'header-right' | 'partner';
 export type Archer = typeof archers.$inferSelect;

@@ -5,6 +5,7 @@ import { archers, competitions, departs, entries, type Archer, type Competition,
 import { departDay, digestMail, reminderMail, type DigestLine, type Fill } from './emails';
 import type { Mail, Mailer } from './mailer';
 import { competitionTargets, departSummaries } from './registrations';
+import { runOfferExpiry } from './waitlist';
 
 const DAY = 86_400_000;
 
@@ -150,9 +151,11 @@ export function scheduleMails(db: Db, mailer: Mailer, publicUrl: string, log: (m
     if (running) return;
     running = true;
     try {
+      const expired = await runOfferExpiry(db, send, publicUrl);
       const reminders = await sendReminders(db, send, publicUrl);
       const digests = await sendDigests(db, send, publicUrl);
-      if (reminders || digests) log(`Emails planifiés envoyés : ${reminders} rappel(s), ${digests} récapitulatif(s)`);
+      if (expired || reminders || digests)
+        log(`Emails planifiés envoyés : ${expired} place(s) non confirmée(s), ${reminders} rappel(s), ${digests} récapitulatif(s)`);
     } catch (error) {
       log(`Échec de l'envoi des emails planifiés : ${(error as Error).message}`);
     } finally {
