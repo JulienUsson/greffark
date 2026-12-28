@@ -93,6 +93,16 @@ npm run db:generate # nouvelle migration après une modification de src/server/d
 
 Les migrations sont appliquées automatiquement au démarrage du serveur.
 
+Tests dans le navigateur (Playwright, dossier `e2e/`) : inscription depuis le formulaire avec la page personnelle et son QR code, greffe avec pointage et paiements hors ligne puis synchronisation, liste d'attente avec confirmation de la place, édition manuelle du plan et avertissements. Ils démarrent le serveur construit (`npm run build`) sur le port 3100 avec une base Postgres **vidée à chaque lancement** (`E2E_DATABASE_URL`, par défaut `postgres://postgres:postgres@127.0.0.1:5432/greffark_e2e`) : ne jamais la pointer vers une vraie base.
+
+```sh
+npx playwright install chromium
+npm run build
+npm run test:e2e
+```
+
+La CI les lance sur chaque pull request avec une base Postgres de service ; l'image n'est publiée et déployée que s'ils passent. En cas d'échec, le rapport et les captures sont dans l'artefact `playwright-report` du workflow.
+
 ## Variables d'environnement
 
 | Variable | Rôle |
