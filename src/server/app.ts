@@ -25,6 +25,8 @@ import {
   cancelEntry,
   competitionTargets,
   departPlan,
+  moveInPlan,
+  resetPlan,
   departSummaries,
   HttpError,
   ianseoEntries,
@@ -64,6 +66,7 @@ const registrationSchema = z
     archers: z.array(archerSchema).min(1).max(12),
     email: z.email().max(200),
     phone: z.string().trim().max(30).default(''),
+    comment: z.string().trim().max(500).default(''),
     consent: z.literal(true),
     website: z.string().max(0).optional(),
   })
@@ -342,6 +345,8 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       trispot: archer.trispot,
       face: archerFace(archer),
       email: archer.email,
+      comment: archer.comment,
+      editable: isOpen(competition),
       competition: { slug: competition.slug, name: competition.name },
       entries: (await archerEntries(archer.id)).map(({ entry, depart }) => ({
         departId: depart.id,
@@ -378,7 +383,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   const createArcher = async (
     tx: Parameters<Parameters<Db['transaction']>[0]>[0],
     competition: Competition,
-    body: z.infer<typeof adminRegistrationSchema> | (z.infer<typeof archerSchema> & { email: string; phone: string }),
+    body: z.infer<typeof adminRegistrationSchema> | (z.infer<typeof archerSchema> & { email: string; phone: string; comment: string }),
   ) => {
     const [created] = await tx
       .insert(archers)
@@ -396,6 +401,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         email: body.email.toLowerCase(),
         phone: body.phone,
         note: 'note' in body ? body.note : '',
+        comment: 'comment' in body ? body.comment : '',
       })
       .returning();
     return created!;
@@ -565,7 +571,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const created = await db.transaction(async (tx) => {
       const list: Archer[] = [];
       for (const a of body.archers) {
-        const archer = await createArcher(tx, competition, { ...a, email: body.email, phone: body.phone });
+        const archer = await createArcher(tx, competition, { ...a, email: body.email, phone: body.phone, comment: body.comment });
         for (const departId of [...new Set(a.departIds)]) await addEntry(tx, archer, departId);
         list.push(archer);
       }
@@ -646,6 +652,14 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     return c.json(await publicArcher(await findByToken(c.req.param('token'))));
   });
 
+  app.put('/api/registrations/:token/comment', zValidator('json', z.object({ comment: z.string().trim().max(500) })), async (c) => {
+    const archer = await findByToken(c.req.param('token'));
+    if (!isOpen(await competitionById(archer.competitionId))) throw new HttpError(403, 'Les inscriptions sont fermées : contactez l\'organisateur');
+    const { comment } = c.req.valid('json');
+    await db.update(archers).set({ comment }).where(eq(archers.id, archer.id));
+    return c.json({ comment });
+  });
+
   app.post('/api/registrations/:token/departs/:departId', async (c) => {
     const archer = await findByToken(c.req.param('token'));
     const competition = await competitionById(archer.competitionId);
@@ -722,7 +736,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         if (source) {
           const sourceDeparts = await tx.select().from(departs).where(eq(departs.competitionId, source.id));
           if (sourceDeparts.length > 0) {
-            await tx.insert(departs).values(sourceDeparts.map(({ id: _id, ...d }) => ({ ...d, competitionId: id, day: '' })));
+            await tx.insert(departs).values(sourceDeparts.map(({ id: _id, ...d }) => ({ ...d, competitionId: id, day: '', manualPlan: false })));
           }
           const sourceAssets = await tx.select().from(assets).where(eq(assets.competitionId, source.id));
           if (sourceAssets.length > 0) await tx.insert(assets).values(sourceAssets.map(({ id: _id, ...a }) => ({ ...a, competitionId: id })));
@@ -776,6 +790,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
           email: archer.email,
           phone: archer.phone,
           note: archer.note,
+          comment: archer.comment,
           licenceCheck: known ? checkLicence(archer, known.get(archer.licence), season(competition)) : null,
         },
       })),
@@ -1039,6 +1054,30 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     return c.json({ promoted: promoted.length, notified: body.notify && Boolean(row.archer.email) });
   });
 
+  const editableDepart = async (departId: number) => {
+    const [depart] = await db.select().from(departs).where(eq(departs.id, departId));
+    if (!depart) throw new HttpError(404, 'Départ inconnu');
+    await editable(depart.competitionId);
+    return depart;
+  };
+
+  app.post(
+    '/api/admin/plan/:departId/move',
+    zValidator('json', z.object({ entryId: z.uuid(), butte: z.number().int().min(1).max(100), letter: z.enum(['A', 'B', 'C', 'D']) })),
+    async (c) => {
+      const depart = await editableDepart(idParam(c, 'departId'));
+      const { entryId, butte, letter } = c.req.valid('json');
+      await db.transaction((tx) => moveInPlan(tx, depart.id, entryId, butte, letter));
+      return c.json(await departPlan(db, depart.id));
+    },
+  );
+
+  app.delete('/api/admin/plan/:departId/manual', async (c) => {
+    const depart = await editableDepart(idParam(c, 'departId'));
+    await db.transaction((tx) => resetPlan(tx, depart.id));
+    return c.json(await departPlan(db, depart.id));
+  });
+
   app.get('/api/admin/plan/:departId', async (c) => {
     return c.json(await departPlan(db, idParam(c, 'departId')));
   });
@@ -1078,7 +1117,8 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       'Blason',
       'Email',
       'Téléphone',
-      'Commentaire',
+      "Commentaire de l'archer",
+      'Commentaire des organisateurs',
       'Inscrit le',
     ];
     const lines = rows.map(({ entry, archer, depart }) =>
@@ -1095,6 +1135,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         archerFace(archer),
         archer.email,
         archer.phone,
+        archer.comment,
         archer.note,
         entry.createdAt.toISOString(),
       ]

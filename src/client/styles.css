@@ -2087,3 +2087,95 @@ button.danger-fill:disabled {
   color: var(--gold);
   margin-left: 6px;
 }
+
+.archer-comment {
+  margin-top: 4px;
+  max-width: 320px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+  border-radius: 0 6px 6px 0;
+  font-size: 0.85rem;
+  font-style: italic;
+  white-space: pre-wrap;
+}
+
+.my-comment {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.my-comment p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.my-comment .field {
+  width: 100%;
+}
+
+.alert.info {
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+  color: var(--text);
+}
+
+.slot.editable {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.slot.editable:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.slot.editable.target:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+}
+
+.slot.editable.selected {
+  background: color-mix(in srgb, var(--gold) 35%, var(--surface));
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+
+.kind-empty header {
+  border-left: 4px solid var(--border);
+  color: var(--muted);
+}
+
+.unplaced-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chip {
+  display: inline-block;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+button.chip {
+  cursor: pointer;
+}
+
+.chip.selected {
+  background: color-mix(in srgb, var(--gold) 35%, var(--surface));
+  border-color: var(--gold);
+}

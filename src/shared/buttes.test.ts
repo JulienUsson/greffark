@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { butteKinds, buttesNeeded, countFaces, emptyCounts, fits, layout, place, remainingPlaces, type FaceCounts, type PlacedArcher } from './buttes';
+import {
+  butteKinds,
+  buttesNeeded,
+  countFaces,
+  emptyCounts,
+  fits,
+  layout,
+  place,
+  placeNewcomers,
+  remainingPlaces,
+  slotRefusal,
+  type FaceCounts,
+  type Letter,
+  type Occupant,
+  type PlacedArcher,
+  type Slot,
+} from './buttes';
 import type { Face } from './categories';
 
 const counts = (c: Partial<FaceCounts>): FaceCounts => ({ ...emptyCounts(), ...c });
@@ -212,5 +228,40 @@ describe('place', () => {
     const start = performance.now();
     place(list, 15);
     expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe('placement manuel', () => {
+  const o = (id: string, letter: Letter, face: Face, club = 'X'): Occupant => ({ id, letter, face, club });
+
+  it('refuse de mélanger les blasons incompatibles sur une cible', () => {
+    expect(slotRefusal([], 'A', '60')).toBeNull();
+    expect(slotRefusal([o('1', 'A', '60')], 'D', '60')).toBeNull();
+    expect(slotRefusal([o('1', 'A', '60')], 'B', '80')).toContain('60 cm');
+    expect(slotRefusal([o('1', 'A', '60')], 'B', '40')).toContain('partagé par ses 4 archers');
+    expect(slotRefusal([o('1', 'A', '40')], 'B', 'TCL')).toBeNull();
+    expect(slotRefusal([o('1', 'A', '40')], 'C', 'TCO')).toContain('moitié gauche');
+    expect(slotRefusal([o('1', 'B', 'TCL')], 'D', 'TCO')).toBeNull();
+    expect(slotRefusal([o('1', 'D', 'TCL')], 'B', '40')).toContain('trispots');
+    expect(slotRefusal([o('1', 'A', '40')], 'B', '60')).toContain('40 cm');
+  });
+
+  it('place les nouveaux inscrits dans une place compatible sans toucher aux autres', () => {
+    const archers = new Map<string, { id: string; club: string; face: Face }>([
+      ['a', { id: 'a', club: 'Riom', face: '60' }],
+      ['b', { id: 'b', club: 'Vichy', face: '40' }],
+      ['n1', { id: 'n1', club: 'Riom', face: '60' }],
+      ['n2', { id: 'n2', club: 'Thiers', face: 'TCO' }],
+      ['n3', { id: 'n3', club: 'Thiers', face: '80' }],
+    ]);
+    const fixed = new Map<string, Slot>([
+      ['a', { butte: 1, letter: 'A' }],
+      ['b', { butte: 2, letter: 'A' }],
+    ]);
+    const { slots, unplaced } = placeNewcomers(fixed, archers, [archers.get('n1')!, archers.get('n2')!, archers.get('n3')!], 2);
+    expect(slots.get('a')).toEqual({ butte: 1, letter: 'A' });
+    expect(slots.get('n1')).toEqual({ butte: 1, letter: 'B' });
+    expect(slots.get('n2')).toEqual({ butte: 2, letter: 'B' });
+    expect(unplaced).toEqual(['n3']);
   });
 });

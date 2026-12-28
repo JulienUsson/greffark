@@ -43,6 +43,20 @@
       "when": 1798414019948,
       "tag": "0005_rappels_plan_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798450578239,
+      "tag": "0006_commentaire_archer",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798450738267,
+      "tag": "0007_placement_manuel",
+      "breakpoints": true
     }
   ]
 }
