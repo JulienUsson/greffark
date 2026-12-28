@@ -465,6 +465,26 @@ fieldset {
   color: var(--muted);
 }
 
+.pill.offer {
+  background: var(--gold);
+  color: var(--navy);
+}
+
+.depart.offer {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold);
+}
+
+.offer-text {
+  font-size: 0.95rem;
+}
+
+.offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .face-badge {
   display: inline-flex;
   align-items: center;

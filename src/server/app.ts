@@ -17,14 +17,16 @@ import { backupName, createBackup, describeBackup, dumpDatabase, listBackups, re
 import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
-import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, organizerMail, promotionMail, type OrganizerEvent } from './emails';
+import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, organizerMail, type OrganizerEvent } from './emails';
 import { applyGreffeOps, competitionFinance, greffeData, scanToken } from './greffe';
 import { competitionFill } from './notifications';
+import { promotionMails as buildPromotionMails } from './waitlist';
 import { parseFftaFile } from './licensees';
 import type { Mail, Mailer } from './mailer';
 import {
   addEntry,
   archerFace,
+  acceptOffer,
   cancelEntry,
   competitionTargets,
   departPlan,
@@ -91,6 +93,7 @@ const settingsSchema = z
     publicList: z.boolean().default(true),
     publicPlan: z.boolean().default(false),
     reminderDays: z.number().int().min(0).max(14).default(3),
+    waitlistConfirmHours: z.number().int().min(0).max(168).default(48),
     notifyMode: z.enum(['off', 'each', 'daily']).default('off'),
     notifyEmails: z
       .string()
@@ -326,18 +329,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     return cancellationMail(await competitionById(archer.competitionId), archer, depart, list, config.publicUrl, by);
   };
 
-  const promotionMails = async (promoted: EntryWithArcher[]) => {
-    if (promoted.length === 0) return [];
-    const rows = await db
-      .select({ depart: departs, competition: competitions })
-      .from(departs)
-      .innerJoin(competitions, eq(departs.competitionId, competitions.id))
-      .where(inArray(departs.id, [...new Set(promoted.map((p) => p.entry.departId))]));
-    return promoted.map(({ entry, archer }) => {
-      const { depart, competition } = rows.find((r) => r.depart.id === entry.departId)!;
-      return promotionMail(competition, archer, depart, config.publicUrl);
-    });
-  };
+  const promotionMails = (promoted: EntryWithArcher[]) => buildPromotionMails(db, promoted, config.publicUrl);
 
   const publicArcher = async (archer: Archer) => {
     const competition = await competitionById(archer.competitionId);
@@ -360,6 +352,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         departId: depart.id,
         label: depart.label,
         status: entry.status,
+        offerExpiresAt: entry.status === 'offered' ? entry.offerExpiresAt : null,
         target: entry.status === 'confirmed' ? (targets?.get(entry.id) ?? null) : null,
       })),
     };
@@ -448,7 +441,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       .select({ entry: entries, archer: archers })
       .from(entries)
       .innerJoin(archers, eq(entries.archerId, archers.id))
-      .where(and(eq(archers.competitionId, s.id), inArray(entries.status, ['confirmed', 'waiting'])))
+      .where(and(eq(archers.competitionId, s.id), inArray(entries.status, ['confirmed', 'offered', 'waiting'])))
       .orderBy(asc(entries.createdAt));
     const person = ({ archer: a }: (typeof rows)[number]) => ({
       lastName: a.lastName,
@@ -471,7 +464,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
           .filter((r) => r.entry.departId === d.id && r.entry.status === 'confirmed')
           .map(person)
           .sort(byName),
-        waiting: rows.filter((r) => r.entry.departId === d.id && r.entry.status === 'waiting').map(person),
+        waiting: rows.filter((r) => r.entry.departId === d.id && (r.entry.status === 'waiting' || r.entry.status === 'offered')).map(person),
       })),
     });
   });
@@ -494,6 +487,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         contactEmail: s.contactEmail,
         info: s.info,
         registrationOpen: isOpen(s),
+        waitlistConfirmHours: s.waitlistConfirmHours,
         publicList: s.publicList && !s.archivedAt,
         publicPlan: s.publicPlan && !s.archivedAt,
         prices: { youth: s.priceYouth, adult: s.priceAdult, beginner: s.priceBeginner },
@@ -710,9 +704,30 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       const competition = await competitionById(archer.competitionId);
       const [depart] = await db.select().from(departs).where(eq(departs.id, entry.departId));
       const promotedWith = await Promise.all(
-        promoted.map(async (p) => ({ archer: p.archer, depart: (await db.select().from(departs).where(eq(departs.id, p.entry.departId)))[0]! })),
+        promoted.map(async (p) => ({
+          archer: p.archer,
+          depart: (await db.select().from(departs).where(eq(departs.id, p.entry.departId)))[0]!,
+          offered: p.entry.status === 'offered',
+        })),
       );
       await notifyOrganizers(competition, { kind: 'desistement', archer, depart: depart!, promoted: promotedWith });
+    }
+    return c.json(await publicArcher(archer));
+  });
+
+  app.post('/api/registrations/:token/departs/:departId/accept', async (c) => {
+    const archer = await findByToken(c.req.param('token'));
+    const [entry] = await db
+      .select()
+      .from(entries)
+      .where(and(eq(entries.archerId, archer.id), eq(entries.departId, idParam(c, 'departId'))));
+    if (!entry) throw new HttpError(404, 'Inscription introuvable pour ce départ');
+    const wasOffered = entry.status === 'offered';
+    await db.transaction((tx) => acceptOffer(tx, entry));
+    if (wasOffered) {
+      const competition = await competitionById(archer.competitionId);
+      const list = await archerEntries(archer.id);
+      await send([confirmationMail(competition, archer, list, config.publicUrl)]);
     }
     return c.json(await publicArcher(archer));
   });
@@ -1061,7 +1076,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const [used] = await db
       .select()
       .from(entries)
-      .where(and(eq(entries.departId, id), inArray(entries.status, ['confirmed', 'waiting'])));
+      .where(and(eq(entries.departId, id), inArray(entries.status, ['confirmed', 'offered', 'waiting'])));
     if (used) throw new HttpError(409, 'Ce départ a des inscrits : annulez-les avant de le supprimer');
     await db.delete(departs).where(eq(departs.id, id));
     return c.json({ ok: true });
@@ -1153,7 +1168,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const lines = rows.map(({ entry, archer, depart }) =>
       [
         depart.label,
-        entry.status === 'confirmed' ? 'Inscrit' : "Liste d'attente",
+        entry.status === 'confirmed' ? 'Inscrit' : entry.status === 'offered' ? 'Place proposée' : "Liste d'attente",
         archer.licence,
         archer.lastName,
         archer.firstName,

@@ -1,3 +1,4 @@
+import { runOfferExpiry } from './waitlist';
 import { PGlite } from '@electric-sql/pglite';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -105,6 +106,7 @@ describe('inscriptions', () => {
   });
 
   it('met en liste d’attente quand le blason ne rentre plus, puis promeut à l’annulation', async () => {
+    await db.update(schema.competitions).set({ waitlistConfirmHours: 0 });
     await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
     const tokens: string[] = [];
     for (let i = 0; i < 4; i++) tokens.push((await (await register({ club: `Club ${i}` })).json()).token);
@@ -127,6 +129,84 @@ describe('inscriptions', () => {
     expect(mailer.sent.map((m) => m.to)).toEqual(['jean@example.org', 'attente@example.org']);
     expect(mailer.sent[0]!.subject).toContain('Inscription annulée');
     expect(mailer.sent[0]!.text).toContain('est bien prise en compte');
+  });
+
+  it('propose la place libérée au premier de la liste d’attente, qui la confirme ou la refuse', async () => {
+    await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
+    const tokens: string[] = [];
+    for (let i = 0; i < 4; i++) tokens.push((await (await register({ club: `Club ${i}` })).json()).token);
+    const first = await (await register({ lastName: 'Premier', email: 'premier@example.org' })).json();
+    const second = await (await register({ lastName: 'Second', email: 'second@example.org' })).json();
+
+    mailer.sent = [];
+    await app.request(`/api/registrations/${tokens[0]}/departs/${departIds[0]}`, { method: 'DELETE' });
+    const offered = await (await app.request(`/api/registrations/${first.token}`)).json();
+    expect(offered.entries[0].status).toBe('offered');
+    const expires = new Date(offered.entries[0].offerExpiresAt).getTime();
+    expect(Math.abs(expires - (Date.now() + 48 * 3_600_000))).toBeLessThan(60_000);
+    const offerMail = mailer.sent.find((m) => m.to === 'premier@example.org')!;
+    expect(offerMail.subject).toContain('Place disponible à confirmer');
+    expect(offerMail.text).toContain(`/inscription/${first.token}`);
+
+    const pub = await (await app.request(C)).json();
+    expect(pub.departs[0].remaining['40']).toBe(0);
+    expect(pub.departs[0].confirmed).toBe(3);
+    expect(pub.departs[0].waiting).toBe(1);
+    expect((await register({ lastName: 'Tard' })).status).toBe(201);
+    const plan = await (await app.request(`/api/admin/plan/${departIds[0]}`, { headers: { cookie: await adminCookie() } })).json();
+    expect(JSON.stringify(plan)).not.toContain('PREMIER');
+
+    expect((await app.request(`/api/registrations/${second.token}/departs/${departIds[0]}/accept`, { method: 'POST' })).status).toBe(409);
+    mailer.sent = [];
+    const accepted = await app.request(`/api/registrations/${first.token}/departs/${departIds[0]}/accept`, { method: 'POST' });
+    expect(accepted.status).toBe(200);
+    expect((await accepted.json()).entries[0]).toMatchObject({ status: 'confirmed', offerExpiresAt: null });
+    expect(mailer.sent.map((m) => m.to)).toEqual(['premier@example.org']);
+    expect(mailer.sent[0]!.subject).toContain('Inscription');
+    expect((await app.request(`/api/registrations/${first.token}/departs/${departIds[0]}/accept`, { method: 'POST' })).status).toBe(200);
+    expect(mailer.sent).toHaveLength(1);
+
+    await app.request(`/api/registrations/${tokens[1]}/departs/${departIds[0]}`, { method: 'DELETE' });
+    expect((await (await app.request(`/api/registrations/${second.token}`)).json()).entries[0].status).toBe('offered');
+    mailer.sent = [];
+    await app.request(`/api/registrations/${second.token}/departs/${departIds[0]}`, { method: 'DELETE' });
+    const tard = await db.select().from(schema.archers).where(eq(schema.archers.lastName, 'Tard'));
+    const [tardEntry] = await db.select().from(schema.entries).where(eq(schema.entries.archerId, tard[0]!.id));
+    expect(tardEntry!.status).toBe('offered');
+  });
+
+  it('passe la place au suivant quand le délai de confirmation est dépassé', async () => {
+    await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
+    const tokens: string[] = [];
+    for (let i = 0; i < 4; i++) tokens.push((await (await register({ club: `Club ${i}` })).json()).token);
+    const first = await (await register({ lastName: 'Premier', email: 'premier@example.org' })).json();
+    const second = await (await register({ lastName: 'Second', email: 'second@example.org' })).json();
+    await app.request(`/api/registrations/${tokens[0]}/departs/${departIds[0]}`, { method: 'DELETE' });
+
+    mailer.sent = [];
+    const send = async (mails: { to: string }[]) => void mailer.sent.push(...(mails as typeof mailer.sent));
+    expect(await runOfferExpiry(db, send, 'https://greffark.test', new Date(Date.now() + 47 * 3_600_000))).toBe(0);
+    expect(await runOfferExpiry(db, send, 'https://greffark.test', new Date(Date.now() + 49 * 3_600_000))).toBe(1);
+    expect((await (await app.request(`/api/registrations/${first.token}`)).json()).entries[0].status).toBe('cancelled');
+    expect((await (await app.request(`/api/registrations/${second.token}`)).json()).entries[0].status).toBe('offered');
+    expect(mailer.sent.map((m) => [m.to, m.subject.split(' — ')[0]])).toEqual([
+      ['premier@example.org', 'Place non confirmée'],
+      ['second@example.org', 'Place disponible à confirmer'],
+    ]);
+    expect((await app.request(`/api/registrations/${first.token}/departs/${departIds[0]}/accept`, { method: 'POST' })).status).toBe(409);
+  });
+
+  it('inscrit directement le suivant si le délai dépasse le début du concours', async () => {
+    const soon = new Date(Date.now() + 24 * 3_600_000).toISOString().slice(0, 10);
+    await db.update(schema.competitions).set({ startDate: soon });
+    await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
+    const tokens: string[] = [];
+    for (let i = 0; i < 4; i++) tokens.push((await (await register({ club: `Club ${i}` })).json()).token);
+    const first = await (await register({ lastName: 'Premier', email: 'premier@example.org' })).json();
+    mailer.sent = [];
+    await app.request(`/api/registrations/${tokens[0]}/departs/${departIds[0]}`, { method: 'DELETE' });
+    expect((await (await app.request(`/api/registrations/${first.token}`)).json()).entries[0].status).toBe('confirmed');
+    expect(mailer.sent.find((m) => m.to === 'premier@example.org')!.subject).toContain('Place libérée');
   });
 
   it('permet d’ajouter un départ depuis le lien personnel', async () => {
