@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { buttesNeeded, countFaces, fits, place, remainingPlaces, slotLabel, type FaceCounts } from '../shared/buttes';
+import { buttesNeeded, countFaces, fits, LETTERS, place, placeNewcomers, remainingPlaces, slotLabel, slotRefusal, type FaceCounts, type Letter, type PlacedArcher, type Slot } from '../shared/buttes';
 import { faceFor, normalizeClub, type Face, type Sex, type Weapon } from '../shared/categories';
 import type { IanseoEntry } from '../shared/ianseo';
 import type { Db } from './db';
@@ -47,12 +47,14 @@ export async function addEntry(tx: Tx, archer: Archer, departId: number, { force
   if (existing) {
     const [updated] = await tx
       .update(entries)
-      .set({ status, createdAt: new Date(), cancelledAt: null })
+      .set({ status, createdAt: new Date(), cancelledAt: null, butte: null, letter: null })
       .where(eq(entries.id, existing.id))
       .returning();
+    if (status === 'confirmed' && depart.manualPlan) await pinNewcomers(tx, depart);
     return updated!;
   }
   const [created] = await tx.insert(entries).values({ archerId: archer.id, departId, status }).returning();
+  if (status === 'confirmed' && depart.manualPlan) await pinNewcomers(tx, depart);
   return created!;
 }
 
@@ -69,12 +71,13 @@ export async function promoteWaiting(tx: Tx, departId: number): Promise<EntryWit
     await tx.update(entries).set({ status: 'confirmed' }).where(eq(entries.id, candidate.entry.id));
     promoted.push({ ...candidate, entry: { ...candidate.entry, status: 'confirmed' } });
   }
+  if (promoted.length > 0 && depart.manualPlan) await pinNewcomers(tx, depart);
   return promoted;
 }
 
 export async function cancelEntry(tx: Tx, entry: Entry): Promise<EntryWithArcher[]> {
   if (entry.status === 'cancelled') return [];
-  await tx.update(entries).set({ status: 'cancelled', cancelledAt: new Date() }).where(eq(entries.id, entry.id));
+  await tx.update(entries).set({ status: 'cancelled', cancelledAt: new Date(), butte: null, letter: null }).where(eq(entries.id, entry.id));
   return entry.status === 'confirmed' ? promoteWaiting(tx, entry.departId) : [];
 }
 
@@ -128,36 +131,121 @@ function confirmedPlacement(list: EntryWithArcher[]) {
   return list.map(({ entry, archer }) => ({ id: entry.id, club: normalizeClub(archer.club), face: archerFace(archer) }));
 }
 
-export type PlanButte = {
-  butte: number;
-  kind: string;
-  positions: { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
+type PlanPosition = { letter: string; entryId: string; name: string; club: string; face: Face; weapon: string; category: string };
+
+export type PlanButte = { butte: number; kind: string; positions: PlanPosition[] };
+
+export type DepartPlan = {
+  depart: Depart;
+  buttes: PlanButte[];
+  monoClub: number;
+  overflow: boolean;
+  rotations: { ab: number; cd: number };
+  manual: boolean;
+  unplaced: Omit<PlanPosition, 'letter'>[];
 };
 
-export type DepartPlan = { depart: Depart; buttes: PlanButte[]; monoClub: number; overflow: boolean; rotations: { ab: number; cd: number } };
+function manualSlots(depart: Depart, confirmed: EntryWithArcher[]) {
+  const placed = new Map(confirmedPlacement(confirmed).map((a) => [a.id, a]));
+  const fixed = new Map<string, Slot>();
+  const taken = new Set<string>();
+  const newcomers: PlacedArcher[] = [];
+  for (const { entry } of confirmed) {
+    const key = `${entry.butte}${entry.letter}`;
+    if (entry.butte && entry.butte <= depart.buttes && LETTERS.includes(entry.letter as Letter) && !taken.has(key)) {
+      taken.add(key);
+      fixed.set(entry.id, { butte: entry.butte, letter: entry.letter as Letter });
+    } else newcomers.push(placed.get(entry.id)!);
+  }
+  return placeNewcomers(fixed, placed, newcomers, depart.buttes);
+}
 
-export async function departPlan(db: Db, departId: number): Promise<DepartPlan> {
+async function pinNewcomers(tx: Tx, depart: Depart) {
+  const confirmed = await departEntries(tx, depart.id, 'confirmed');
+  const { slots } = manualSlots(depart, confirmed);
+  for (const { entry } of confirmed) {
+    const slot = slots.get(entry.id);
+    if (slot && (slot.butte !== entry.butte || slot.letter !== entry.letter))
+      await tx.update(entries).set({ butte: slot.butte, letter: slot.letter }).where(eq(entries.id, entry.id));
+  }
+}
+
+async function freeze(tx: Tx, depart: Depart) {
+  if (depart.manualPlan) return;
+  const plan = await departPlan(tx, depart.id);
+  for (const b of plan.buttes) for (const p of b.positions) await tx.update(entries).set({ butte: b.butte, letter: p.letter }).where(eq(entries.id, p.entryId));
+  await tx.update(departs).set({ manualPlan: true }).where(eq(departs.id, depart.id));
+}
+
+export async function moveInPlan(tx: Tx, departId: number, entryId: string, butte: number, letter: Letter): Promise<void> {
+  const depart = await lockDepart(tx, departId);
+  if (!depart) throw new HttpError(404, 'Départ inconnu');
+  if (butte < 1 || butte > depart.buttes) throw new HttpError(400, `Ce départ a ${depart.buttes} cibles`);
+  await freeze(tx, depart);
+  const confirmed = await departEntries(tx, departId, 'confirmed');
+  const moving = confirmed.find(({ entry }) => entry.id === entryId);
+  if (!moving) throw new HttpError(404, "Cet archer n'est pas inscrit sur ce départ");
+  const from = moving.entry.butte && moving.entry.letter ? { butte: moving.entry.butte, letter: moving.entry.letter as Letter } : undefined;
+  if (from && from.butte === butte && from.letter === letter) return;
+  const at = (b: number, l: string) => confirmed.find(({ entry }) => entry.id !== entryId && entry.butte === b && entry.letter === l);
+  const target = at(butte, letter);
+  if (target && !from) throw new HttpError(409, 'Cette place est prise : choisissez une place libre pour un archer à placer');
+  const occupants = (b: number, without: string[]) =>
+    confirmed
+      .filter(({ entry }) => entry.butte === b && entry.letter && !without.includes(entry.id))
+      .map(({ entry, archer }) => ({ id: entry.id, letter: entry.letter as Letter, face: archerFace(archer), club: normalizeClub(archer.club) }));
+  const without = [entryId, ...(target ? [target.entry.id] : [])];
+  const refusal =
+    slotRefusal(occupants(butte, without), letter, archerFace(moving.archer)) ??
+    (target && from ? slotRefusal(occupants(from.butte, without), from.letter, archerFace(target.archer)) : null);
+  if (refusal) throw new HttpError(409, refusal);
+  if (target && from) await tx.update(entries).set({ butte: null, letter: null }).where(eq(entries.id, target.entry.id));
+  await tx.update(entries).set({ butte, letter }).where(eq(entries.id, entryId));
+  if (target && from) await tx.update(entries).set({ butte: from.butte, letter: from.letter }).where(eq(entries.id, target.entry.id));
+}
+
+export async function resetPlan(tx: Tx, departId: number): Promise<void> {
+  const depart = await lockDepart(tx, departId);
+  if (!depart) throw new HttpError(404, 'Départ inconnu');
+  await tx.update(departs).set({ manualPlan: false }).where(eq(departs.id, departId));
+  await tx.update(entries).set({ butte: null, letter: null }).where(eq(entries.departId, departId));
+}
+
+export async function departPlan(db: Conn, departId: number): Promise<DepartPlan> {
   const [depart] = await db.select().from(departs).where(eq(departs.id, departId));
   if (!depart) throw new HttpError(404, 'Départ inconnu');
   const confirmed = await departEntries(db, departId, 'confirmed');
   const counts = countsOf(confirmed);
-  const overflow = !fits(counts, depart.buttes);
-  const { slots, monoClub } = place(confirmedPlacement(confirmed), overflow ? buttesNeeded(counts) : depart.buttes);
+  const overflow = !depart.manualPlan && !fits(counts, depart.buttes);
+  let slots: Map<string, Slot>;
+  let unplacedIds: string[] = [];
+  let monoClub = 0;
+  if (depart.manualPlan) {
+    ({ slots, unplaced: unplacedIds } = manualSlots(depart, confirmed));
+  } else {
+    ({ slots, monoClub } = place(confirmedPlacement(confirmed), overflow ? buttesNeeded(counts) : depart.buttes));
+  }
   const byButte = new Map<number, PlanButte>();
+  const unplaced: DepartPlan['unplaced'] = [];
   for (const { entry, archer } of confirmed) {
-    const slot = slots.get(entry.id)!;
-    const b = byButte.get(slot.butte) ?? { butte: slot.butte, kind: '', positions: [] };
-    b.positions.push({
-      letter: slot.letter,
+    const position = {
       entryId: entry.id,
       name: `${archer.lastName.toUpperCase()} ${archer.firstName}`,
       club: archer.club,
       face: archerFace(archer),
       weapon: archer.weapon,
       category: archer.ageCategory,
-    });
+    };
+    const slot = slots.get(entry.id);
+    if (!slot) {
+      unplaced.push(position);
+      continue;
+    }
+    const b = byButte.get(slot.butte) ?? { butte: slot.butte, kind: '', positions: [] };
+    b.positions.push({ letter: slot.letter, ...position });
     byButte.set(slot.butte, b);
   }
+  if (depart.manualPlan) monoClub = [...byButte.values()].filter((b) => new Set(b.positions.map((p) => normalizeClub(p.club))).size === 1).length;
   const buttes = [...byButte.values()].sort((a, b) => a.butte - b.butte);
   for (const b of buttes) {
     b.positions.sort((x, y) => x.letter.localeCompare(y.letter));
@@ -166,7 +254,7 @@ export async function departPlan(db: Db, departId: number): Promise<DepartPlan> 
   }
   const letters = [...slots.values()].map((slot) => slot.letter);
   const ab = letters.filter((l) => l === 'A' || l === 'B').length;
-  return { depart, buttes, monoClub, overflow, rotations: { ab, cd: letters.length - ab } };
+  return { depart, buttes, monoClub, overflow, rotations: { ab, cd: letters.length - ab }, manual: depart.manualPlan, unplaced };
 }
 
 export async function competitionTargets(db: Db, competitionId: number): Promise<Map<string, string>> {
@@ -182,7 +270,7 @@ export async function ianseoEntries(db: Db, competitionId: number): Promise<Ians
   for (const d of list) {
     const confirmed = await departEntries(db, d.id, 'confirmed');
     const fitsInButtes = fits(countsOf(confirmed), d.buttes);
-    const slots = fitsInButtes ? place(confirmedPlacement(confirmed), d.buttes).slots : undefined;
+    const slots = d.manualPlan ? manualSlots(d, confirmed).slots : fitsInButtes ? place(confirmedPlacement(confirmed), d.buttes).slots : undefined;
     for (const { entry, archer } of confirmed) {
       const slot = slots?.get(entry.id);
       out.push({

@@ -1,0 +1,1 @@
+ALTER TABLE "archers" ADD COLUMN "comment" text DEFAULT '' NOT NULL;

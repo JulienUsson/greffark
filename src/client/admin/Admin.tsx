@@ -168,7 +168,7 @@ function CompetitionAdmin({ id, onChange }: { id: number; onChange: () => void }
       </nav>
       {tab === 'dashboard' && (archived && data.settings.stats ? <StatsView stats={data.settings.stats} /> : <Dashboard data={data} />)}
       {tab === 'entries' && <Entries data={data} onChange={reload} />}
-      {tab === 'plan' && <PlanView departs={data.departs} />}
+      {tab === 'plan' && <PlanView departs={data.departs} archived={archived} />}
       {tab === 'settings' && <SettingsForm data={data} onChange={reload} />}
       {tab === 'exports' && <Exports data={data} onChange={reload} />}
     </>

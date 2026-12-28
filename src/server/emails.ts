@@ -32,7 +32,11 @@ const activeDeparts = (list: { entry: Entry; depart: Depart }[]): DepartLine[] =
 
 const archerName = (archer: Archer) => `${esc(archer.lastName.toUpperCase())} ${esc(archer.firstName)}`;
 
-const archerDetails = (archer: Archer) => [[archer.club, `licence ${archer.licence}`].filter(Boolean).join(' · '), describe(archer)];
+const archerDetails = (archer: Archer) => [
+  [archer.club, `licence ${archer.licence}`].filter(Boolean).join(' · '),
+  describe(archer),
+  ...(archer.comment ? [`Commentaire : ${archer.comment}`] : []),
+];
 
 export function confirmationMail(settings: Competition, archer: Archer, list: { entry: Entry; depart: Depart }[], publicUrl: string): Mail {
   const price = priceFor(archer.ageCategory, pricesOf(settings));
@@ -66,6 +70,7 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
       `Votre inscription au concours « ${settings.name} » est enregistrée.`,
       `${archer.lastName.toUpperCase()} ${archer.firstName} — licence ${archer.licence} — ${archer.club}`,
       describe(archer),
+      archer.comment ? `Votre commentaire : ${archer.comment}` : '',
       '',
       ...lines,
       '',
@@ -358,6 +363,7 @@ export function organizerMail(settings: Competition, event: OrganizerEvent, fill
     subject = `${heading} — ${n > 1 ? event.items.map(({ archer }) => plainName(archer)).join(', ') : plainName(event.items[0]!.archer)}`;
     lines = event.items.flatMap(({ archer, list }) => [
       `${plainName(archer)} — ${archer.club} — ${describe(archer)}`,
+      ...(archer.comment ? [`  Commentaire : ${archer.comment}`] : []),
       ...activeDeparts(list).map((d) => `  - ${d.label} : ${d.confirmed ? 'inscrit' : "liste d'attente"}`),
     ]);
     cards = event.items.map(({ archer, list }) =>

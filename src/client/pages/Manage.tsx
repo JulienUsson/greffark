@@ -70,6 +70,7 @@ export function Manage() {
           {WEAPONS.find((w) => w.code === me.weapon)?.label}, {findAgeCategory(me.ageCategory)?.label} {me.sex === 'F' ? 'femme' : 'homme'} ·{' '}
           <FaceBadge face={me.face} />
         </p>
+        <CommentEditor token={token!} comment={me.comment} editable={me.editable} onSaved={(comment) => reg.setData({ ...me, comment })} />
       </div>
       <div className="card">
         <h2>Vos départs</h2>
@@ -123,5 +124,67 @@ export function Manage() {
         </div>
       </div>
     </main>
+  );
+}
+
+function CommentEditor({ token, comment, editable, onSaved }: { token: string; comment: string; editable: boolean; onSaved: (comment: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(comment);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  if (!editing) {
+    return (
+      <div className="my-comment">
+        {comment ? (
+          <p>
+            <span className="hint">Votre commentaire pour l'organisateur :</span>
+            <br />
+            {comment}
+          </p>
+        ) : null}
+        {editable && (
+          <button
+            className="secondary small"
+            onClick={() => {
+              setValue(comment);
+              setEditing(true);
+            }}
+          >
+            {comment ? 'Modifier mon commentaire' : "Ajouter un commentaire pour l'organisateur"}
+          </button>
+        )}
+      </div>
+    );
+  }
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      const res = await api<{ comment: string }>(`/api/registrations/${token}/comment`, { method: 'PUT', body: { comment: value } });
+      onSaved(res.comment);
+      setEditing(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="my-comment" onSubmit={save}>
+      <label className="field">
+        <span>Commentaire pour l'organisateur</span>
+        <textarea rows={3} maxLength={500} value={value} autoFocus onChange={(e) => setValue(e.target.value)} />
+      </label>
+      {error && <div className="alert error">{error}</div>}
+      <div className="row-actions">
+        <button type="submit" disabled={busy || value.trim() === comment}>
+          Enregistrer
+        </button>
+        <button type="button" className="secondary" onClick={() => setEditing(false)}>
+          Annuler
+        </button>
+      </div>
+    </form>
   );
 }

@@ -88,6 +88,8 @@ export type MyRegistration = {
   trispot: boolean;
   face: Face;
   email: string;
+  comment: string;
+  editable: boolean;
   competition: { slug: string; name: string };
   entries: { departId: number; label: string; status: EntryStatus; target: string | null }[];
 };
@@ -135,6 +137,7 @@ export type AdminEntry = {
     email: string;
     phone: string;
     note: string;
+    comment: string;
     licenceCheck: LicenceCheck | null;
   };
 };
@@ -151,6 +154,8 @@ export type Plan = {
   monoClub: number;
   overflow: boolean;
   rotations: { ab: number; cd: number };
+  manual: boolean;
+  unplaced: { entryId: string; name: string; club: string; face: Face; weapon: string; category: string }[];
 };
 
 export type PublicPlan = { name: string; departs: { id: number; label: string; buttes: number; plan: Plan['buttes'] }[] };

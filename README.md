@@ -13,6 +13,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Email de rappel aux inscrits avant leur premier départ (1 à 7 jours avant, 3 par défaut, désactivable) : départs avec jour, heure du greffe et cible, lieu et itinéraire, montant à régler, moyens de paiement et lien pour se désister. Envoyé une seule fois par archer, à partir de 9 h, sauf à ceux inscrits dans la fenêtre du rappel (ils viennent de recevoir leur confirmation).
 - Plan des cibles publiable (`/c/<adresse>/plan`) avec recherche « trouver ma cible » ; la cible apparaît alors aussi sur le lien personnel de l'archer et dans l'email de rappel.
 - Notifications aux organisateurs, au choix : à chaque inscription, ajout de départ ou désistement fait par un archer, ou un récapitulatif par jour vers 8 h (inscriptions, désistements et remplissage des départs). Elles partent aux adresses indiquées dans les paramètres, ou à défaut à l'email de contact du concours.
+- Commentaire libre de l'archer à l'inscription (heure d'arrivée, covoiturage…), modifiable depuis son lien personnel tant que les inscriptions sont ouvertes ; repris dans les emails, l'onglet Inscrits et l'export CSV, jamais dans la liste publique.
 - Commentaires des organisateurs sur chaque archer (paiement reçu, heure d'arrivée…) : visibles seulement dans l'administration et dans l'export CSV, jamais dans le formulaire, les emails ou la liste publique. Ils se saisissent depuis l'onglet Inscrits ou à l'ajout manuel, et la recherche les prend en compte.
 - Annulation par l'administration : il faut retaper le numéro de licence de l'archer pour confirmer, et l'archer est prévenu par email (case à décocher au besoin). Une annulation faite par l'archer lui-même est aussi confirmée par email.
 - Emails aux couleurs du site (HTML avec version texte) : confirmation d'inscription, inscription groupée, place libérée et lien de gestion, avec le récapitulatif des départs, le montant à régler au greffe et un bouton pour gérer l'inscription.
@@ -45,6 +46,8 @@ Pour le plan des cibles :
 - les archers sont répartis équitablement dans chaque zone de blason ;
 - les passages AB et CD ont le même nombre d'archers à un près sur tout le départ : sur une cible incomplète, les places sont réparties entre AB et CD ;
 - les cibles occupées sont regroupées à droite : les cibles vides sont à gauche.
+
+Le plan d'un départ se modifie à la main depuis l'onglet Plan des cibles (« Modifier le placement ») : on clique sur un archer, puis sur une place libre pour l'y déplacer ou sur un autre archer pour les échanger. Les mélanges de blasons interdits sont refusés (80 et 60 cm seuls sur leur cible, pas de 40 cm et de trispot sur une même moitié). Dès la première modification, le plan de ce départ est figé : les archers ne bougent plus, et les nouveaux inscrits sont ajoutés dans la meilleure place libre compatible (sinon ils apparaissent « à placer »). Le plan figé sert aussi à la publication, au lien personnel, au rappel et à l'export Ianseo. « Revenir au placement automatique » efface les modifications.
 
 Les codes de catégories et de blasons suivent le module « Règlement français » d'Ianseo (`Modules/Sets/FR`).
 

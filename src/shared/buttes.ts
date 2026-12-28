@@ -257,3 +257,54 @@ export function place(input: PlacedArcher[], buttes: number): Placement {
 export function slotLabel(slot: Slot): string {
   return `${slot.butte}${slot.letter}`;
 }
+
+const FACE_LABELS: Record<Face, string> = { '80': '80 cm', '60': '60 cm', '40': '40 cm', TCL: 'trispot', TCO: 'trispot' };
+const family = (face: Face) => (FULL_BUTTE_FACES.includes(face) ? face : face === '40' ? '40' : 'trispot');
+const halfOf = (letter: Letter) => (LEFT_HALF.includes(letter) ? LEFT_HALF : RIGHT_HALF);
+
+export type Occupant = { id: string; letter: Letter; face: Face; club: string };
+
+export function slotRefusal(occupants: Occupant[], letter: Letter, face: Face): string | null {
+  const full = occupants.find((o) => FULL_BUTTE_FACES.includes(o.face));
+  if (FULL_BUTTE_FACES.includes(face)) {
+    const other = occupants.find((o) => o.face !== face);
+    return other ? `Cette cible porte un blason ${FACE_LABELS[other.face]} : un archer en ${FACE_LABELS[face]} ne peut pas s'y ajouter` : null;
+  }
+  if (full) return `Cette cible porte un blason de ${FACE_LABELS[full.face]} partagé par ses 4 archers`;
+  const half = halfOf(letter);
+  const neighbour = occupants.find((o) => half.includes(o.letter) && family(o.face) !== family(face));
+  if (neighbour) return `${half === LEFT_HALF ? 'La moitié gauche (A, C)' : 'La moitié droite (B, D)'} de cette cible porte des ${neighbour.face === '40' ? 'blasons de 40 cm' : 'trispots'}`;
+  return null;
+}
+
+export function placeNewcomers(
+  fixed: Map<string, Slot>,
+  archers: Map<string, PlacedArcher>,
+  newcomers: PlacedArcher[],
+  buttes: number,
+): { slots: Map<string, Slot>; unplaced: string[] } {
+  const slots = new Map(fixed);
+  const unplaced: string[] = [];
+  const occupantsOf = (butte: number): Occupant[] =>
+    [...slots.entries()].filter(([, s]) => s.butte === butte).map(([id, s]) => ({ ...archers.get(id)!, id, letter: s.letter }));
+  for (const a of newcomers) {
+    let best: Slot | undefined;
+    let bestScore = Infinity;
+    for (let butte = 1; butte <= buttes; butte++) {
+      const occupants = occupantsOf(butte);
+      for (const letter of LETTERS) {
+        if (occupants.some((o) => o.letter === letter) || slotRefusal(occupants, letter, a.face)) continue;
+        const sameClub = occupants.filter((o) => o.club === a.club).length;
+        const side = FULL_BUTTE_FACES.includes(a.face) ? butte : buttes - butte;
+        const score = sameClub * 1_000_000 + (occupants.length === 0 ? 10_000 : 0) + side * 10 + LETTERS.indexOf(letter);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { butte, letter };
+        }
+      }
+    }
+    if (best) slots.set(a.id, best);
+    else unplaced.push(a.id);
+  }
+  return { slots, unplaced };
+}
