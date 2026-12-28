@@ -38,6 +38,7 @@ import {
   promoteWaiting,
   type EntryWithArcher,
 } from './registrations';
+import { healthCheck } from './health';
 
 export type AppConfig = AuthConfig;
 
@@ -713,6 +714,13 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       await notifyOrganizers(competition, { kind: 'desistement', archer, depart: depart!, promoted: promotedWith });
     }
     return c.json(await publicArcher(archer));
+  });
+
+  const health = healthCheck(db, backups);
+  app.get('/api/health', async (c) => {
+    const result = await health();
+    c.header('Cache-Control', 'no-store');
+    return c.json(result, result.status === 'down' ? 503 : 200);
   });
 
   app.post('/api/registrations/:token/departs/:departId/accept', async (c) => {

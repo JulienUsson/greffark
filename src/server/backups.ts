@@ -203,15 +203,21 @@ export function backupDue(backups: BackupInfo[], now: Date, hour = 3): boolean {
   return parisHour(now) >= hour || !latest || now.getTime() - new Date(latest.createdAt).getTime() > 36 * 3_600_000;
 }
 
-export function scheduleBackups(db: Db, store: BackupStore, log: (message: string) => void = console.log): () => void {
+export type BackupEvents = { failed(message: string): Promise<void>; succeeded(): Promise<void> };
+
+export function scheduleBackups(db: Db, store: BackupStore, log: (message: string) => void = console.log, events?: BackupEvents): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
-      if (backupDue(await listBackups(store), new Date())) log(`Sauvegarde créée : ${(await createBackup(db, store, 'auto')).name}`);
+      if (backupDue(await listBackups(store), new Date())) {
+        log(`Sauvegarde créée : ${(await createBackup(db, store, 'auto')).name}`);
+        await events?.succeeded();
+      }
     } catch (error) {
       log(`Échec de la sauvegarde automatique : ${(error as Error).message}`);
+      await events?.failed((error as Error).message);
     } finally {
       running = false;
     }
