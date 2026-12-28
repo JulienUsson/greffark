@@ -19,7 +19,12 @@ async function greffeRows(db: Db, competitionId: number) {
     .select({ entry: entries, archer: archers })
     .from(entries)
     .innerJoin(archers, eq(entries.archerId, archers.id))
-    .where(and(eq(archers.competitionId, competitionId), or(eq(entries.status, 'confirmed'), and(ne(entries.status, 'confirmed'), isNotNull(entries.paymentMethod)))))
+    .where(
+      and(
+        eq(archers.competitionId, competitionId),
+        or(eq(entries.status, 'confirmed'), eq(entries.status, 'pending'), and(ne(entries.status, 'confirmed'), isNotNull(entries.paymentMethod))),
+      ),
+    )
     .orderBy(asc(archers.lastName), asc(archers.firstName));
 }
 
@@ -130,7 +135,7 @@ export async function applyGreffeOps(db: Db, competition: Competition, ops: Gref
   for (const op of sorted) {
     const row = byId.get(op.entryId);
     const at = new Date(Math.min(Date.parse(op.at), now));
-    if (!row || Number.isNaN(at.getTime())) {
+    if (!row || row.entry.status === 'pending' || Number.isNaN(at.getTime())) {
       ignored++;
       continue;
     }

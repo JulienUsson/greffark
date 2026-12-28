@@ -216,6 +216,12 @@ export function Register() {
       {settings.registrationOpen && settings.registrationDeadline && (
         <div className="alert warn">Inscription avant le {formatDate(settings.registrationDeadline, true)}.</div>
       )}
+      {settings.registrationOpen && settings.review && (
+        <div className="alert warn">
+          Le concours approche : les nouvelles inscriptions doivent être validées par l'organisateur. Votre place est gardée en attendant, et vous recevrez un
+          email dès qu'il aura décidé.
+        </div>
+      )}
       <DepartFills departs={data.departs} />
       {settings.info && <div className="card info">{settings.info}</div>}
       {!settings.registrationOpen ? (

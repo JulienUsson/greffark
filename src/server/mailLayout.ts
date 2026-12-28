@@ -37,8 +37,8 @@ const target = (size: number) => {
 export const dot = (position: number) =>
   `<div style="width:12px;height:12px;border-radius:50%;background:${RINGS[Math.max(0, position - 1) % RINGS.length]}"></div>`;
 
-export const pill = (confirmed: boolean) =>
-  `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:${confirmed ? C.okBg : C.warnBg};color:${confirmed ? C.ok : C.warn}">${confirmed ? 'Inscrit' : "Liste d'attente"}</span>`;
+export const pill = (confirmed: boolean, pending = false) =>
+  `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:${confirmed ? C.okBg : C.warnBg};color:${confirmed ? C.ok : C.warn}">${confirmed ? 'Inscrit' : pending ? 'À valider' : "Liste d'attente"}</span>`;
 
 export const paragraph = (html: string) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.5;color:${C.text}">${html}</p>`;
 
@@ -50,13 +50,13 @@ export const button = (href: string, label: string) =>
 export const total = (label: string, amount: string) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;border-collapse:separate"><tr><td style="background:${C.navy};border-radius:10px;padding:16px 20px"><div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:${C.gold}">${esc(label)}</div><div style="font-family:${DISPLAY};font-size:30px;font-weight:700;color:#ffffff;line-height:1.2">${esc(amount)}</div></td></tr></table>`;
 
-export type DepartLine = { label: string; position: number; confirmed: boolean; detail?: string };
+export type DepartLine = { label: string; position: number; confirmed: boolean; pending?: boolean; detail?: string };
 
 export const archerCard = (a: { name: string; details: string[]; departs: DepartLine[]; link?: { href: string; label: string } }) => {
   const rows = a.departs
     .map(
       (d) =>
-        `<tr><td style="padding:8px 0;border-top:1px solid ${C.border};width:20px;vertical-align:middle">${dot(d.position)}</td><td style="padding:8px 8px;border-top:1px solid ${C.border};font-size:15px;font-weight:600;color:${C.text}">${esc(d.label)}${d.detail ? `<div style="font-size:14px;font-weight:400;color:${C.muted}">${esc(d.detail)}</div>` : ''}</td><td align="right" style="padding:8px 0;border-top:1px solid ${C.border}">${pill(d.confirmed)}</td></tr>`,
+        `<tr><td style="padding:8px 0;border-top:1px solid ${C.border};width:20px;vertical-align:middle">${dot(d.position)}</td><td style="padding:8px 8px;border-top:1px solid ${C.border};font-size:15px;font-weight:600;color:${C.text}">${esc(d.label)}${d.detail ? `<div style="font-size:14px;font-weight:400;color:${C.muted}">${esc(d.detail)}</div>` : ''}</td><td align="right" style="padding:8px 0;border-top:1px solid ${C.border}">${pill(d.confirmed, d.pending)}</td></tr>`,
     )
     .join('');
   const link = a.link

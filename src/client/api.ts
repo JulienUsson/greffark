@@ -4,7 +4,7 @@ import type { Face } from '../shared/categories';
 import type { LicenceCheck } from '../shared/licence';
 import type { CompetitionStats } from '../shared/stats';
 
-export type EntryStatus = 'confirmed' | 'offered' | 'waiting' | 'cancelled';
+export type EntryStatus = 'confirmed' | 'pending' | 'offered' | 'waiting' | 'cancelled';
 
 export type MandatFields = {
   startDate: string | null;
@@ -33,6 +33,7 @@ export type PublicSettings = MandatFields & {
   info: string;
   registrationOpen: boolean;
   waitlistConfirmHours: number;
+  review: boolean;
   publicList: boolean;
   publicPlan: boolean;
   prices: { youth: number | null; adult: number | null; beginner: number | null };
@@ -77,7 +78,7 @@ export type CompetitionSummary = {
 
 export type PublicList = { competitions: (CompetitionSummary & { departs: DepartFill[] })[]; history: (CompetitionSummary & { archivedAt: string; stats: CompetitionStats | null })[] };
 
-export type AdminCompetition = CompetitionSummary & { id: number; archivedAt: string | null; confirmed: number; waiting: number };
+export type AdminCompetition = CompetitionSummary & { id: number; archivedAt: string | null; confirmed: number; waiting: number; pending: number };
 
 export type MyRegistration = {
   licence: string;
@@ -107,6 +108,7 @@ export type Settings = Omit<PublicSettings, 'licenceLookup' | 'registrationOpen'
   priceBeginner: number | null;
   reminderDays: number;
   waitlistConfirmHours: number;
+  reviewDays: number | null;
   notifyMode: 'off' | 'each' | 'daily';
   notifyEmails: string;
 };

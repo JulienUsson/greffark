@@ -46,7 +46,21 @@ const activeDeparts = (list: { entry: Entry; depart: Depart }[]): DepartLine[] =
   list
     .filter(({ entry }) => entry.status !== 'cancelled')
     .sort((a, b) => a.depart.position - b.depart.position)
-    .map(({ entry, depart }) => ({ label: depart.label, position: depart.position, confirmed: entry.status === 'confirmed' }));
+    .map(({ entry, depart }) => ({ label: depart.label, position: depart.position, confirmed: entry.status === 'confirmed', pending: entry.status === 'pending' }));
+
+export const entryText = (status: EntryStatus) =>
+  status === 'confirmed'
+    ? 'inscrit'
+    : status === 'pending'
+      ? "à valider par l'organisateur"
+      : status === 'offered'
+        ? 'place proposée, à confirmer'
+        : status === 'waiting'
+          ? "en liste d'attente"
+          : 'annulé';
+
+const REVIEW_NOTE =
+  "À l'approche du concours, les nouvelles inscriptions doivent être validées par l'organisateur : vous recevrez un email dès qu'il l'aura fait. Rien n'est à régler tant qu'elle n'est pas validée.";
 
 const archerName = (archer: Archer) => `${esc(archer.lastName.toUpperCase())} ${esc(archer.firstName)}`;
 
@@ -61,18 +75,25 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
   const lines = list
     .filter(({ entry }) => entry.status !== 'cancelled')
     .sort((a, b) => a.depart.position - b.depart.position)
-    .map(({ entry, depart }) => `- ${depart.label} : ${entry.status === 'confirmed' ? 'inscrit' : entry.status === 'offered' ? 'place proposée, à confirmer' : "en liste d'attente"}`);
+    .map(({ entry, depart }) => `- ${depart.label} : ${entryText(entry.status)}`);
   const confirmed = list.filter(({ entry }) => entry.status === 'confirmed').length;
   const total = price === null ? null : price * confirmed;
   const waiting = list.some(({ entry }) => entry.status === 'waiting');
+  const pending = list.some(({ entry }) => entry.status === 'pending');
   const html = layout(settings, publicUrl, {
-    preheader: confirmed > 0 ? `Inscription enregistrée, ${formatPrice(total)} à régler au greffe.` : "Inscription enregistrée en liste d'attente.",
-    heading: 'Inscription enregistrée',
+    preheader:
+      confirmed > 0
+        ? `Inscription enregistrée, ${formatPrice(total)} à régler au greffe.`
+        : pending
+          ? "Inscription reçue, en attente de validation par l'organisateur."
+          : "Inscription enregistrée en liste d'attente.",
+    heading: confirmed === 0 && pending ? 'Inscription reçue' : 'Inscription enregistrée',
     body: [
       paragraph(`Bonjour ${esc(archer.firstName)},`),
       paragraph(`Votre inscription au concours <strong>${esc(settings.name)}</strong> est enregistrée.`),
       archerCard({ name: archerName(archer), details: archerDetails(archer), departs: activeDeparts(list) }),
       confirmed > 0 ? totalBox('À régler au greffe à votre arrivée', formatPrice(total)) : '',
+      pending ? paragraph(esc(REVIEW_NOTE)) : '',
       waiting ? note(waitingHint(settings, 'vous')) : '',
       button(manageLink(publicUrl, archer), 'Consulter ou modifier mon inscription'),
       note("Ce lien est personnel : il permet aussi d'annuler l'inscription pour libérer la place."),
@@ -93,6 +114,7 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
       ...lines,
       '',
       confirmed > 0 ? `À régler au greffe à votre arrivée : ${formatPrice(total)}.` : '',
+      pending ? REVIEW_NOTE : '',
       list.some(({ entry }) => entry.status === 'waiting')
         ? waitingHint(settings, 'vous')
         : '',
@@ -117,12 +139,13 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
       ...list
         .filter(({ entry }) => entry.status !== 'cancelled')
         .sort((a, b) => a.depart.position - b.depart.position)
-        .map(({ entry, depart }) => `- ${depart.label} : ${entry.status === 'confirmed' ? 'inscrit' : entry.status === 'offered' ? 'place proposée, à confirmer' : "en liste d'attente"}`),
+        .map(({ entry, depart }) => `- ${depart.label} : ${entryText(entry.status)}`),
       `Consulter, modifier ou annuler : ${manageLink(publicUrl, archer)}`,
       '',
     ];
   });
   const waiting = items.some(({ list }) => list.some(({ entry }) => entry.status === 'waiting'));
+  const pending = items.some(({ list }) => list.some(({ entry }) => entry.status === 'pending'));
   const html = layout(settings, publicUrl, {
     preheader: `${items.length} archers inscrits, ${formatPrice(total)} à régler au greffe.`,
     heading: 'Inscriptions enregistrées',
@@ -138,6 +161,7 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
         }),
       ),
       totalBox('À régler au greffe à votre arrivée', formatPrice(total)),
+      pending ? paragraph(esc(REVIEW_NOTE)) : '',
       waiting ? note(waitingHint(settings, 'groupe')) : '',
       note('Chaque lien est personnel à un archer : il permet de modifier ou d’annuler son inscription.'),
     ].join(''),
@@ -153,6 +177,7 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
       '',
       ...blocks,
       `À régler au greffe à votre arrivée : ${formatPrice(total)}.`,
+      pending ? REVIEW_NOTE : '',
       items.some(({ list }) => list.some(({ entry }) => entry.status === 'waiting'))
         ? waitingHint(settings, 'groupe')
         : '',
@@ -187,6 +212,74 @@ export function promotionMail(settings: Competition, archer: Archer, depart: Dep
       `À régler au greffe à votre arrivée : ${formatPrice(price)} pour ce départ.`,
       '',
       `Si vous ne pouvez plus venir, merci d'annuler pour libérer la place : ${manageLink(publicUrl, archer)}`,
+    ].join('\n'),
+  };
+}
+
+export function pendingPromotionMail(settings: Competition, archer: Archer, depart: Depart, publicUrl: string): Mail {
+  const html = layout(settings, publicUrl, {
+    preheader: `Une place s'est libérée au ${depart.label}, l'organisateur doit valider votre inscription.`,
+    heading: 'Une place s’est libérée',
+    body: [
+      paragraph(`Bonjour ${esc(archer.firstName)},`),
+      paragraph(
+        `Une place s'est libérée au <strong>${esc(depart.label)}</strong> et vous êtes le premier de la liste d'attente. Comme le concours approche, l'organisateur doit valider votre inscription : vous recevrez un email dès qu'il l'aura fait.`,
+      ),
+      archerCard({ name: archerName(archer), details: archerDetails(archer), departs: [{ label: depart.label, position: depart.position, confirmed: false, pending: true }] }),
+      paragraph("Si vous ne pouvez plus venir, merci d'annuler pour libérer la place."),
+      button(manageLink(publicUrl, archer), 'Gérer mon inscription'),
+    ].join(''),
+  });
+  return {
+    to: archer.email,
+    subject: `Place libérée, à valider — ${depart.label} — ${settings.name}`,
+    html,
+    text: [
+      `Bonjour ${archer.firstName},`,
+      '',
+      `Une place s'est libérée au ${depart.label} du concours « ${settings.name} » et vous êtes le premier de la liste d'attente.`,
+      "Comme le concours approche, l'organisateur doit valider votre inscription : vous recevrez un email dès qu'il l'aura fait.",
+      '',
+      `Si vous ne pouvez plus venir, merci d'annuler pour libérer la place : ${manageLink(publicUrl, archer)}`,
+    ].join('\n'),
+  };
+}
+
+export function reviewedMail(settings: Competition, archer: Archer, depart: Depart, accepted: boolean, publicUrl: string): Mail {
+  const price = priceFor(archer.ageCategory, pricesOf(settings));
+  const html = layout(settings, publicUrl, {
+    preheader: accepted ? `Votre inscription au ${depart.label} est validée.` : `Votre inscription au ${depart.label} n'a pas pu être validée.`,
+    heading: accepted ? 'Inscription validée' : 'Inscription non validée',
+    body: accepted
+      ? [
+          paragraph(`Bonjour ${esc(archer.firstName)},`),
+          paragraph(`L'organisateur a validé votre inscription au <strong>${esc(depart.label)}</strong> du concours <strong>${esc(settings.name)}</strong>.`),
+          archerCard({ name: archerName(archer), details: archerDetails(archer), departs: [{ label: depart.label, position: depart.position, confirmed: true }] }),
+          totalBox('À régler au greffe pour ce départ', formatPrice(price)),
+          paragraph("Si vous ne pouvez plus venir, merci d'annuler pour libérer la place."),
+          button(manageLink(publicUrl, archer), 'Gérer mon inscription'),
+        ].join('')
+      : [
+          paragraph(`Bonjour ${esc(archer.firstName)},`),
+          paragraph(
+            `L'organisateur n'a pas pu valider votre inscription au <strong>${esc(depart.label)}</strong> du concours <strong>${esc(settings.name)}</strong>. Pour toute question, contactez-le.`,
+          ),
+          button(manageLink(publicUrl, archer), 'Voir mon inscription'),
+        ].join(''),
+  });
+  return {
+    to: archer.email,
+    subject: `${accepted ? 'Inscription validée' : 'Inscription non validée'} — ${depart.label} — ${settings.name}`,
+    html,
+    text: [
+      `Bonjour ${archer.firstName},`,
+      '',
+      accepted
+        ? `L'organisateur a validé votre inscription au ${depart.label} du concours « ${settings.name} ».`
+        : `L'organisateur n'a pas pu valider votre inscription au ${depart.label} du concours « ${settings.name} ». Pour toute question, contactez-le.`,
+      accepted ? `À régler au greffe pour ce départ : ${formatPrice(price)}.` : '',
+      '',
+      `Votre inscription : ${manageLink(publicUrl, archer)}`,
     ].join('\n'),
   };
 }
@@ -371,6 +464,7 @@ export function reminderMail(
           label: item.depart.label,
           position: item.depart.position,
           confirmed: item.entry.status === 'confirmed',
+          pending: item.entry.status === 'pending',
           detail: detail(item),
         })),
       }),
@@ -398,7 +492,7 @@ export function reminderMail(
       `Le concours « ${settings.name} » approche. Voici votre récapitulatif.`,
       '',
       ...active.map(
-        (item) => `- ${item.depart.label} : ${item.entry.status === 'confirmed' ? 'inscrit' : item.entry.status === 'offered' ? 'place proposée, à confirmer' : "en liste d'attente"}${detail(item) ? ` (${detail(item)})` : ''}`,
+        (item) => `- ${item.depart.label} : ${entryText(item.entry.status)}${detail(item) ? ` (${detail(item)})` : ''}`,
       ),
       '',
       settings.venue || settings.address ? `Lieu : ${[settings.venue, settings.address].filter(Boolean).join(' — ')}` : '',
@@ -418,7 +512,7 @@ export type Fill = { label: string; confirmed: number; capacity: number; waiting
 export type OrganizerEvent =
   | { kind: 'inscription'; items: { archer: Archer; list: { entry: Entry; depart: Depart }[] }[] }
   | { kind: 'ajout'; archer: Archer; depart: Depart; status: EntryStatus }
-  | { kind: 'desistement'; archer: Archer; depart: Depart; promoted: { archer: Archer; depart: Depart; offered?: boolean }[] };
+  | { kind: 'desistement'; archer: Archer; depart: Depart; promoted: { archer: Archer; depart: Depart; offered?: boolean; pending?: boolean }[] };
 
 export function organizerRecipients(settings: Competition): string {
   const list = splitList(settings.notifyEmails.replace(/;/g, ','));
@@ -427,7 +521,7 @@ export function organizerRecipients(settings: Competition): string {
 
 const plainName = (archer: Archer) => `${archer.lastName.toUpperCase()} ${archer.firstName}`;
 const statusLabel = (status: EntryStatus) =>
-  status === 'confirmed' ? 'inscrit' : status === 'offered' ? 'place proposée' : status === 'waiting' ? "liste d'attente" : 'annulé';
+  status === 'confirmed' ? 'inscrit' : status === 'pending' ? 'à valider' : status === 'offered' ? 'place proposée' : status === 'waiting' ? "liste d'attente" : 'annulé';
 const fillLines = (fill: Fill[]) => fill.map((f) => `${f.label} : ${f.confirmed}/${f.capacity} inscrits${f.waiting ? `, ${f.waiting} en attente` : ''}`);
 const adminLink = (publicUrl: string, settings: Competition) => `${publicUrl.replace(/\/$/, '')}/admin/${settings.id}`;
 
@@ -438,12 +532,13 @@ export function organizerMail(settings: Competition, event: OrganizerEvent, fill
   let cards: string[];
   if (event.kind === 'inscription') {
     const n = event.items.length;
-    heading = n > 1 ? `${n} nouvelles inscriptions` : 'Nouvelle inscription';
+    const review = event.items.some(({ list }) => list.some(({ entry }) => entry.status === 'pending'));
+    heading = `${n > 1 ? `${n} nouvelles inscriptions` : 'Nouvelle inscription'}${review ? ' à valider' : ''}`;
     subject = `${heading} — ${n > 1 ? event.items.map(({ archer }) => plainName(archer)).join(', ') : plainName(event.items[0]!.archer)}`;
     lines = event.items.flatMap(({ archer, list }) => [
       `${plainName(archer)} — ${archer.club} — ${describe(archer)}`,
       ...(archer.comment ? [`  Commentaire : ${archer.comment}`] : []),
-      ...activeDeparts(list).map((d) => `  - ${d.label} : ${d.confirmed ? 'inscrit' : "liste d'attente"}`),
+      ...activeDeparts(list).map((d) => `  - ${d.label} : ${d.confirmed ? 'inscrit' : d.pending ? 'À VALIDER' : "liste d'attente"}`),
     ]);
     cards = event.items.map(({ archer, list }) =>
       archerCard({ name: archerName(archer), details: [...archerDetails(archer), archer.email].filter(Boolean), departs: activeDeparts(list) }),
@@ -456,7 +551,7 @@ export function organizerMail(settings: Competition, event: OrganizerEvent, fill
       archerCard({
         name: archerName(event.archer),
         details: archerDetails(event.archer),
-        departs: [{ label: event.depart.label, position: event.depart.position, confirmed: event.status === 'confirmed' }],
+        departs: [{ label: event.depart.label, position: event.depart.position, confirmed: event.status === 'confirmed', pending: event.status === 'pending' }],
       }),
     ];
   } else {
@@ -467,7 +562,9 @@ export function organizerMail(settings: Competition, event: OrganizerEvent, fill
       ...event.promoted.map((p) =>
         p.offered
           ? `La place est proposée à ${plainName(p.archer)} (${p.archer.club}), premier de la liste d'attente du ${p.depart.label}, qui doit la confirmer.`
-          : `${plainName(p.archer)} (${p.archer.club}) passe de la liste d'attente aux inscrits du ${p.depart.label}.`,
+          : p.pending
+            ? `${plainName(p.archer)} (${p.archer.club}), premier de la liste d'attente du ${p.depart.label}, prend la place : inscription à valider dans l'administration.`
+            : `${plainName(p.archer)} (${p.archer.club}) passe de la liste d'attente aux inscrits du ${p.depart.label}.`,
       ),
     ];
     cards = lines.map((l) => paragraph(esc(l)));
@@ -493,7 +590,8 @@ export function organizerMail(settings: Competition, event: OrganizerEvent, fill
 export type DigestLine = { archer: Archer; depart: Depart; status: EntryStatus };
 
 export function digestMail(settings: Competition, created: DigestLine[], cancelled: DigestLine[], fill: Fill[], publicUrl: string): Mail {
-  const row = (l: DigestLine) => `${plainName(l.archer)} — ${l.archer.club} — ${l.depart.label}${l.status === 'waiting' ? " (liste d'attente)" : ''}`;
+  const row = (l: DigestLine) =>
+    `${plainName(l.archer)} — ${l.archer.club} — ${l.depart.label}${l.status === 'waiting' ? " (liste d'attente)" : l.status === 'pending' ? ' (à valider)' : ''}`;
   const section = (title: string, items: DigestLine[]) =>
     items.length === 0 ? '' : `${paragraph(`<strong>${esc(title)} (${items.length})</strong>`)}${note(items.map((l) => esc(row(l))).join('<br>'))}`;
   const summary = [

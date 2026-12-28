@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, lte } from 'drizzle-orm';
 import { buttesNeeded, countFaces, fits, LETTERS, place, placeNewcomers, remainingPlaces, slotLabel, slotRefusal, type FaceCounts, type Letter, type PlacedArcher, type Slot } from '../shared/buttes';
 import { faceFor, normalizeClub, type Face, type Sex, type Weapon } from '../shared/categories';
 import type { IanseoEntry } from '../shared/ianseo';
+import { needsReview } from '../shared/mandat';
 import type { Db } from './db';
 import { archers, competitions, departs, entries, type Archer, type Competition, type Depart, type Entry, type EntryStatus } from './db/schema';
 
@@ -28,7 +29,7 @@ async function departEntries(tx: Conn, departId: number, status: EntryStatus | E
     .orderBy(asc(entries.createdAt), asc(entries.id));
 }
 
-const OCCUPYING: EntryStatus[] = ['confirmed', 'offered'];
+const OCCUPYING: EntryStatus[] = ['confirmed', 'pending', 'offered'];
 
 function parisMidnight(day: string): Date {
   const utc = new Date(`${day}T00:00:00Z`);
@@ -48,18 +49,19 @@ function countsOf(list: EntryWithArcher[]): FaceCounts {
   return countFaces(list.map(({ archer }) => ({ face: archerFace(archer) })));
 }
 
-export async function addEntry(tx: Tx, archer: Archer, departId: number, { force = false } = {}): Promise<Entry> {
+export async function addEntry(tx: Tx, archer: Archer, departId: number, { force = false, review = false } = {}): Promise<Entry> {
   const depart = await lockDepart(tx, departId);
   if (!depart || depart.competitionId !== archer.competitionId) throw new HttpError(404, 'Départ inconnu');
   const [existing] = await tx
     .select()
     .from(entries)
     .where(and(eq(entries.archerId, archer.id), eq(entries.departId, departId)));
+  if (existing && existing.status === 'pending' && !review) return confirmEntry(tx, existing);
   if (existing && existing.status !== 'cancelled' && !(force && (existing.status === 'waiting' || existing.status === 'offered'))) return existing;
   const occupied = await departEntries(tx, departId, OCCUPYING);
   const counts = countsOf(occupied.filter(({ entry }) => entry.id !== existing?.id));
   counts[archerFace(archer)]++;
-  const status: EntryStatus = force || fits(counts, depart.buttes) ? 'confirmed' : 'waiting';
+  const status: EntryStatus = force ? 'confirmed' : fits(counts, depart.buttes) ? (review ? 'pending' : 'confirmed') : 'waiting';
   if (existing) {
     const [updated] = await tx
       .update(entries)
@@ -87,7 +89,7 @@ export async function promoteWaiting(tx: Tx, departId: number, now = new Date())
   const [competition] = await tx.select().from(competitions).where(eq(competitions.id, depart.competitionId));
   if (!competition || competition.archivedAt) return [];
   const deadline = offerDeadline(competition, now);
-  const status: EntryStatus = deadline ? 'offered' : 'confirmed';
+  const status: EntryStatus = deadline ? 'offered' : needsReview(competition, now) ? 'pending' : 'confirmed';
   const counts = countsOf(await departEntries(tx, departId, OCCUPYING));
   const promoted: EntryWithArcher[] = [];
   for (const candidate of await departEntries(tx, departId, 'waiting')) {
@@ -105,7 +107,16 @@ export async function promoteWaiting(tx: Tx, departId: number, now = new Date())
 export async function cancelEntry(tx: Tx, entry: Entry): Promise<EntryWithArcher[]> {
   if (entry.status === 'cancelled') return [];
   await tx.update(entries).set({ status: 'cancelled', cancelledAt: new Date(), butte: null, letter: null }).where(eq(entries.id, entry.id));
-  return entry.status === 'confirmed' || entry.status === 'offered' ? promoteWaiting(tx, entry.departId) : [];
+  return OCCUPYING.includes(entry.status) ? promoteWaiting(tx, entry.departId) : [];
+}
+
+export async function confirmEntry(tx: Tx, entry: Entry): Promise<Entry> {
+  if (entry.status === 'confirmed') return entry;
+  if (entry.status !== 'pending') throw new HttpError(409, "Cette inscription n'est pas à valider");
+  const depart = await lockDepart(tx, entry.departId);
+  const [updated] = await tx.update(entries).set({ status: 'confirmed' }).where(eq(entries.id, entry.id)).returning();
+  if (depart?.manualPlan) await pinNewcomers(tx, depart);
+  return updated!;
 }
 
 export async function acceptOffer(tx: Tx, entry: Entry, now = new Date()): Promise<Entry> {
@@ -147,6 +158,7 @@ export type DepartSummary = {
   confirmed: number;
   waiting: number;
   offered: number;
+  pending: number;
   buttesUsed: number;
   remaining: FaceCounts;
 };
@@ -157,7 +169,7 @@ export async function departSummaries(db: Db, competitionId: number): Promise<De
     .select({ entry: entries, archer: archers })
     .from(entries)
     .innerJoin(archers, eq(entries.archerId, archers.id))
-    .where(and(eq(archers.competitionId, competitionId), inArray(entries.status, ['confirmed', 'offered', 'waiting'])));
+    .where(and(eq(archers.competitionId, competitionId), inArray(entries.status, ['confirmed', 'pending', 'offered', 'waiting'])));
   return list.map((d) => {
     const confirmed = all.filter((e) => e.entry.departId === d.id && e.entry.status === 'confirmed');
     const counts = countsOf(all.filter((e) => e.entry.departId === d.id && e.entry.status !== 'waiting'));
@@ -175,6 +187,7 @@ export async function departSummaries(db: Db, competitionId: number): Promise<De
       confirmed: confirmed.length,
       waiting: all.filter((e) => e.entry.departId === d.id && e.entry.status === 'waiting').length,
       offered: all.filter((e) => e.entry.departId === d.id && e.entry.status === 'offered').length,
+      pending: all.filter((e) => e.entry.departId === d.id && e.entry.status === 'pending').length,
       buttesUsed: buttesNeeded(counts),
       remaining: remainingPlaces(counts, d.buttes),
     };

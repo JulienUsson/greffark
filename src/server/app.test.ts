@@ -197,7 +197,7 @@ describe('inscriptions', () => {
 
   it('inscrit directement le suivant si le délai dépasse le début du concours', async () => {
     const soon = new Date(Date.now() + 24 * 3_600_000).toISOString().slice(0, 10);
-    await db.update(schema.competitions).set({ startDate: soon });
+    await db.update(schema.competitions).set({ startDate: soon, reviewDays: null });
     await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
     const tokens: string[] = [];
     for (let i = 0; i < 4; i++) tokens.push((await (await register({ club: `Club ${i}` })).json()).token);
@@ -206,6 +206,70 @@ describe('inscriptions', () => {
     await app.request(`/api/registrations/${tokens[0]}/departs/${departIds[0]}`, { method: 'DELETE' });
     expect((await (await app.request(`/api/registrations/${first.token}`)).json()).entries[0].status).toBe('confirmed');
     expect(mailer.sent.find((m) => m.to === 'premier@example.org')!.subject).toContain('Place libérée');
+  });
+
+  describe('validation manuelle près du concours', () => {
+    const tomorrow = () => new Date(Date.now() + 24 * 3_600_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
+    const statusOf = async (token: string, i = 0) => (await (await app.request(`/api/registrations/${token}`)).json()).entries[i].status;
+    const review = (cookie: string, entryId: string, accept: boolean) =>
+      app.request(`/api/admin/entries/${entryId}/review`, json('POST', { accept }, cookie));
+    const entryIdOf = async (lastName: string) =>
+      (await db.select({ id: schema.entries.id }).from(schema.entries).innerJoin(schema.archers, eq(schema.entries.archerId, schema.archers.id)).where(eq(schema.archers.lastName, lastName)))[0]!.id;
+
+    it('garde la place mais met à valider les inscriptions arrivées à partir de la veille', async () => {
+      await db.update(schema.competitions).set({ startDate: '2099-06-01' });
+      const early = await (await register({ lastName: 'Tot' })).json();
+      expect(early.archer.entries[0].status).toBe('confirmed');
+      expect((await (await app.request(C)).json()).settings.review).toBe(false);
+
+      await db.update(schema.competitions).set({ startDate: tomorrow(), contactEmail: 'orga@example.org', notifyMode: 'off' });
+      expect((await (await app.request(C)).json()).settings.review).toBe(true);
+      mailer.sent = [];
+      const late = await (await register({ lastName: 'Tard', email: 'tard@example.org' })).json();
+      expect(late.archer.entries[0].status).toBe('pending');
+      expect(mailer.sent.find((m) => m.to === 'tard@example.org')!.text).toContain("à valider par l'organisateur");
+      expect(mailer.sent.find((m) => m.to === 'orga@example.org')!.subject).toContain('à valider');
+      expect((await app.request(`/api/registrations/${early.token}/departs/${departIds[1]}`, { method: 'POST' })).status).toBe(200);
+      expect(await statusOf(early.token, 1)).toBe('pending');
+
+      const cookie = await adminCookie();
+      const list = await (await app.request('/api/admin/competitions', { headers: { Cookie: cookie } })).json();
+      expect(list[0].pending).toBe(2);
+      const greffe = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
+      const pendingEntry = greffe.entries.find((e: { status: string }) => e.status === 'pending');
+      await app.request(`${A()}/greffe/sync`, json('POST', { ops: [{ entryId: pendingEntry.id, kind: 'present', value: true, at: new Date().toISOString() }] }, cookie));
+      expect((await db.select().from(schema.entries).where(eq(schema.entries.id, pendingEntry.id)))[0]!.presentAt).toBeNull();
+
+      mailer.sent = [];
+      expect((await review(cookie, await entryIdOf('Tard'), true)).status).toBe(200);
+      expect(await statusOf(late.token)).toBe('confirmed');
+      expect(mailer.sent.map((m) => [m.to, m.subject.split(' — ')[0]])).toEqual([['tard@example.org', 'Inscription validée']]);
+      expect((await review(cookie, await entryIdOf('Tard'), true)).status).toBe(409);
+      expect((await app.request(`/api/admin/entries/${await entryIdOf('Tard')}/review`, json('POST', { accept: true }))).status).toBe(401);
+
+      const added = await app.request(`${A()}/registrations`, json('POST', { ...registration({ licence: '888001A', lastName: 'Admin' }), departIds: [departIds[0]], sendEmail: false }, cookie));
+      expect((await added.json()).archer.entries[0].status).toBe('confirmed');
+    });
+
+    it('au refus, prévient l’archer et passe la place au suivant de la liste d’attente, lui aussi à valider', async () => {
+      await db.update(schema.competitions).set({ startDate: tomorrow() });
+      await db.update(schema.departs).set({ buttes: 1 }).where(eq(schema.departs.id, departIds[0]!));
+      for (let i = 0; i < 3; i++) await register({ club: `Club ${i}` });
+      const fourth = await (await register({ lastName: 'Quatre', club: 'Club 3', email: 'quatre@example.org' })).json();
+      const next = await (await register({ lastName: 'Suivant', club: 'Club 4', email: 'suivant@example.org' })).json();
+      expect(fourth.archer.entries[0].status).toBe('pending');
+      expect(next.archer.entries[0].status).toBe('waiting');
+      const cookie = await adminCookie();
+      mailer.sent = [];
+      const res = await review(cookie, await entryIdOf('Quatre'), false);
+      expect(await res.json()).toEqual({ status: 'cancelled', promoted: 1 });
+      expect(await statusOf(fourth.token)).toBe('cancelled');
+      expect(await statusOf(next.token)).toBe('pending');
+      expect(mailer.sent.map((m) => [m.to, m.subject.split(' — ')[0]])).toEqual([
+        ['quatre@example.org', 'Inscription non validée'],
+        ['suivant@example.org', 'Place libérée, à valider'],
+      ]);
+    });
   });
 
   it('permet d’ajouter un départ depuis le lien personnel', async () => {

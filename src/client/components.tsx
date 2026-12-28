@@ -74,9 +74,10 @@ export function FaceBadge({ face }: { face: Face }) {
   return <span className="face-badge">{FACE_LABELS[face]}</span>;
 }
 
-export function StatusPill({ status }: { status: EntryStatus }) {
+export function StatusPill({ status, archerView = false }: { status: EntryStatus; archerView?: boolean }) {
   if (status === 'confirmed') return <span className="pill ok">Inscrit</span>;
   if (status === 'offered') return <span className="pill offer">Place proposée</span>;
+  if (status === 'pending') return <span className="pill pending">{archerView ? 'En attente de validation' : 'À valider'}</span>;
   if (status === 'waiting') return <span className="pill warn">Liste d'attente</span>;
   return <span className="pill muted">Annulé</span>;
 }
