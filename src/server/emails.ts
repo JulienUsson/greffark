@@ -1,7 +1,7 @@
 import { FACE_LABELS, findAgeCategory, priceFor, WEAPONS, type Prices, type Weapon } from '../shared/categories';
 import { dayLabel, formatTime, isIsoDate, mapsUrl, PAYMENT_METHODS, splitList } from '../shared/mandat';
 import type { Mail } from './mailer';
-import { archerCard, button, esc, layout, note, paragraph, total as totalBox, type DepartLine } from './mailLayout';
+import { archerCard, button, esc, layout, note, paragraph, qrCode, total as totalBox, type DepartLine } from './mailLayout';
 import { archerFace } from './registrations';
 import type { Archer, Depart, Entry, EntryStatus, Competition } from './db/schema';
 
@@ -19,6 +19,9 @@ function describe(archer: Archer): string {
   const category = findAgeCategory(archer.ageCategory)?.label ?? archer.ageCategory;
   return `${weapon}, ${category} ${archer.sex === 'F' ? 'femme' : 'homme'}, ${FACE_LABELS[archerFace(archer)].toLowerCase()}`;
 }
+
+const greffeQr = (publicUrl: string, archer: Archer) =>
+  qrCode(`${publicUrl}/api/registrations/${archer.token}/qr.png`, 'Présentez ce QR code au greffe : il vous pointe et enregistre votre paiement plus vite.');
 
 function manageLink(publicUrl: string, archer: Archer): string {
   return `${publicUrl.replace(/\/$/, '')}/inscription/${archer.token}`;
@@ -55,6 +58,7 @@ export function confirmationMail(settings: Competition, archer: Archer, list: { 
       paragraph(`Votre inscription au concours <strong>${esc(settings.name)}</strong> est enregistrée.`),
       archerCard({ name: archerName(archer), details: archerDetails(archer), departs: activeDeparts(list) }),
       confirmed > 0 ? totalBox('À régler au greffe à votre arrivée', formatPrice(total)) : '',
+      confirmed > 0 ? greffeQr(publicUrl, archer) : '',
       waiting ? note("Si une place se libère sur un départ où vous êtes en liste d'attente, vous serez inscrit automatiquement et prévenu par email.") : '',
       button(manageLink(publicUrl, archer), 'Consulter ou modifier mon inscription'),
       note("Ce lien est personnel : il permet aussi d'annuler l'inscription pour libérer la place."),
@@ -122,6 +126,7 @@ export function groupConfirmationMail(settings: Competition, items: { archer: Ar
       totalBox('À régler au greffe à votre arrivée', formatPrice(total)),
       waiting ? note("Si une place se libère sur un départ en liste d'attente, l'archer sera inscrit automatiquement et vous serez prévenu par email.") : '',
       note('Chaque lien est personnel à un archer : il permet de modifier ou d’annuler son inscription.'),
+      note('Le QR code de chaque archer, à présenter au greffe, est sur sa page personnelle et dans l’email de rappel avant le concours.'),
     ].join(''),
   });
   return {
@@ -154,6 +159,7 @@ export function promotionMail(settings: Competition, archer: Archer, depart: Dep
       paragraph(`Une place s'est libérée : vous passez de la liste d'attente aux inscrits du <strong>${esc(depart.label)}</strong>.`),
       archerCard({ name: archerName(archer), details: archerDetails(archer), departs: [{ label: depart.label, position: depart.position, confirmed: true }] }),
       totalBox('À régler au greffe pour ce départ', formatPrice(price)),
+      greffeQr(publicUrl, archer),
       paragraph("Si vous ne pouvez plus venir, merci d'annuler pour libérer la place."),
       button(manageLink(publicUrl, archer), 'Gérer mon inscription'),
     ].join(''),
@@ -303,6 +309,7 @@ export function reminderMail(
         : '',
       confirmed > 0 ? totalBox('À régler au greffe à votre arrivée', formatPrice(total)) : '',
       payments ? note(`Paiements acceptés : ${esc(payments)}.`) : '',
+      confirmed > 0 ? greffeQr(publicUrl, archer) : '',
       active.some(({ entry }) => entry.status === 'waiting')
         ? note("Vous êtes encore en liste d'attente sur un départ : vous serez prévenu par email si une place se libère.")
         : '',

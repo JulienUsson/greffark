@@ -22,6 +22,7 @@ Inscriptions en ligne pour les concours de tir à l'arc en salle (18 m), avec pl
 - Saisie en série dans l'administration : tableau ligne par ligne (la licence suffit quand la base FFTA est importée), collage depuis un tableur ou import d'un CSV, par exemple l'export des réponses du Google Form. Les colonnes sont reconnues par leur en-tête (licence, nom, prénom, sexe, club, arme, catégorie, départs, email, téléphone, trispot) ; les anciennes catégories (cadet, vétéran…) et les codes du type `S1HCL` sont compris. Chaque ligne est enregistrée séparément et les lignes en erreur restent à corriger.
 - Ajout manuel d'archers depuis l'administration (inscription par téléphone ou sur place) : email facultatif, toutes catégories, même inscriptions fermées, avec option pour inscrire sur un départ complet. Une licence déjà inscrite reçoit les départs ajoutés.
 - Base des licenciés FFTA facultative : le formulaire se complète à partir de la licence et du nom, et la liste des inscrits signale les licences à contrôler.
+- Mode greffe le jour du concours (`/admin/<id>/greffe`) : pointage, encaissement, QR code des archers, bilan financier, utilisable hors ligne (voir [Greffe](#greffe)).
 - Administration réservée aux comptes Microsoft du club (Entra ID) : tableau de bord, inscrits, plan des cibles imprimable, paramètres, exports Ianseo et CSV, archivage après le concours.
 
 ## Règles de placement
@@ -271,6 +272,19 @@ Dans l'administration, la carte « Sauvegardes » permet de :
 Une sauvegarde plus ancienne que le code se restaure : les colonnes ajoutées depuis prennent leur valeur par défaut, celles supprimées sont ignorées.
 
 L'application accède au stockage par son identité managée, avec le rôle Storage Blob Data Contributor sur ce seul conteneur ; les clés du compte de stockage sont désactivées. La base PostgreSQL garde en plus ses propres sauvegardes Azure de 7 jours, mais elles disparaissent avec le serveur lors d'une pause.
+
+## Greffe
+
+Le bouton « Greffe » de l'administration ouvre une page pensée pour une tablette ou un téléphone au greffe :
+
+- un onglet par départ (celui du jour est ouvert d'abord), avec une recherche par nom, club ou licence ;
+- « Pointer présent » et « Encaisser » sur chaque archer : le montant est le tarif de sa catégorie, et le moyen de paiement est choisi parmi ceux du mandat, plus « Offert » (0 €). Encaisser propose aussi les autres départs non payés de l'archer et le pointe présent ;
+- en haut du départ : présents, encaissé, reste à encaisser sur les présents, absents ;
+- le bilan financier du concours (attendu, encaissé par moyen de paiement et par départ, reste à encaisser) et le récapitulatif CSV pour le trésorier, aussi dans le tableau de bord et les exports. À l'archivage, les totaux sont gardés dans l'historique de l'administration, sans être publiés.
+
+Chaque archer inscrit a un QR code, sur sa page personnelle et dans les emails de confirmation et de rappel. Scanné avec l'appareil photo d'un téléphone connecté à l'administration, il ouvre directement l'archer dans le greffe ; sur Android (Chrome), le bouton « Scanner un QR code » le lit sans quitter la page. Pour quelqu'un qui n'est pas connecté à l'administration, il mène seulement vers la page de l'inscription.
+
+Hors ligne : une fois le greffe ouvert en ligne sur un appareil, la page et les données des inscrits restent disponibles sans réseau (service worker et stockage du navigateur). Le pointage et les paiements faits hors ligne sont gardés sur l'appareil et envoyés dès que le réseau revient ; le badge en haut indique les actions en attente. Plusieurs appareils peuvent tenir le greffe en même temps : pour chaque archer, la dernière action faite l'emporte. La déconnexion de l'administration efface ces données de l'appareil (après confirmation s'il reste des actions non envoyées).
 
 ## Après le concours
 

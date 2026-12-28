@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import QRCode from 'qrcode';
 import { zValidator as baseValidator } from '@hono/zod-validator';
 import { and, asc, count, desc, eq, inArray, isNull, like, ne } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
@@ -9,6 +10,7 @@ import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotA
 import { ianseoImport } from '../shared/ianseo';
 import { canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
 import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, parisToday, splitList } from '../shared/mandat';
+import { PAYMENT_CODES, paymentLabel } from '../shared/greffe';
 import { computeStats, slugify } from '../shared/stats';
 import { adminAuth, type AuthConfig } from './auth';
 import { backupName, createBackup, describeBackup, dumpDatabase, listBackups, restoreDatabase, type BackupStore } from './backups';
@@ -16,6 +18,7 @@ import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
 import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, organizerMail, promotionMail, type OrganizerEvent } from './emails';
+import { applyGreffeOps, competitionFinance, greffeData, scanToken } from './greffe';
 import { competitionFill } from './notifications';
 import { parseFftaFile } from './licensees';
 import type { Mail, Mailer } from './mailer';
@@ -212,6 +215,11 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   app.use('/api/assets/*', async (c, next) => {
     await next();
     c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  });
+
+  app.use('/api/registrations/:token/:file{qr\\.(png|svg)}', async (c, next) => {
+    await next();
+    c.header('Cross-Origin-Resource-Policy', 'cross-origin');
   });
 
   app.use(
@@ -428,7 +436,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       history: list
         .filter((x) => x.archivedAt)
         .sort((a, b) => b.archivedAt!.getTime() - a.archivedAt!.getTime())
-        .map((x) => ({ ...summary(x), archivedAt: x.archivedAt, stats: x.stats })),
+        .map((x) => ({ ...summary(x), archivedAt: x.archivedAt, stats: x.stats && (({ finance: _f, ...rest }) => rest)(x.stats) })),
     });
   });
 
@@ -652,6 +660,19 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     return c.json(await publicArcher(await findByToken(c.req.param('token'))));
   });
 
+  app.get('/api/registrations/:token/:file{qr\\.(png|svg)}', async (c) => {
+    const archer = await findByToken(c.req.param('token'));
+    const url = `${config.publicUrl}/greffe/${archer.token}`;
+    const options = { margin: 1, errorCorrectionLevel: 'M' as const, color: { dark: '#12284a', light: '#ffffff' } };
+    c.header('Cache-Control', 'private, max-age=86400');
+    if (c.req.param('file') === 'qr.svg') {
+      c.header('Content-Type', 'image/svg+xml');
+      return c.body(await QRCode.toString(url, { ...options, type: 'svg' }));
+    }
+    c.header('Content-Type', 'image/png');
+    return c.body(new Uint8Array(await QRCode.toBuffer(url, { ...options, width: 320 })));
+  });
+
   app.put('/api/registrations/:token/comment', zValidator('json', z.object({ comment: z.string().trim().max(500) })), async (c) => {
     const archer = await findByToken(c.req.param('token'));
     if (!isOpen(await competitionById(archer.competitionId))) throw new HttpError(403, 'Les inscriptions sont fermées : contactez l\'organisateur');
@@ -772,11 +793,15 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         .from(assets)
         .where(eq(assets.competitionId, competition.id))
         .orderBy(asc(assets.kind), asc(assets.position), asc(assets.id)),
+      finance: await competitionFinance(db, competition),
       entries: rows.map(({ entry, archer }) => ({
         id: entry.id,
         departId: entry.departId,
         status: entry.status,
         createdAt: entry.createdAt,
+        presentAt: entry.presentAt,
+        paidAmount: entry.paidAmount,
+        paymentMethod: entry.paymentMethod,
         archer: {
           id: archer.id,
           licence: archer.licence,
@@ -821,11 +846,15 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
               ),
             )
         : [];
-    const stats = computeStats({
-      departs: list.map((d) => ({ id: d.id, label: d.label, capacity: d.buttes * ARCHERS_PER_BUTTE })),
-      archers: people,
-      entries: all,
-    });
+    const { departs: _perDepart, ...money } = await competitionFinance(db, competition);
+    const stats = {
+      ...computeStats({
+        departs: list.map((d) => ({ id: d.id, label: d.label, capacity: d.buttes * ARCHERS_PER_BUTTE })),
+        archers: people,
+        entries: all,
+      }),
+      finance: money,
+    };
     await db.transaction(async (tx) => {
       await tx.delete(archers).where(eq(archers.competitionId, competition.id));
       await tx.update(competitions).set({ archivedAt: new Date(), registrationOpen: false, stats }).where(eq(competitions.id, competition.id));
@@ -1145,6 +1174,67 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="inscriptions-${competition.slug}.csv"`);
     return c.body('\uFEFF' + [header.map(cell).join(';'), ...lines].join('\r\n') + '\r\n');
+  });
+
+  app.get('/api/admin/competitions/:id/greffe', async (c) => {
+    return c.json(await greffeData(db, await competitionById(idParam(c, 'id'))));
+  });
+
+  const greffeOp = z.discriminatedUnion('kind', [
+    z.object({ entryId: z.uuid(), kind: z.literal('present'), value: z.boolean(), at: z.iso.datetime() }),
+    z.object({ entryId: z.uuid(), kind: z.literal('paid'), value: z.object({ method: z.enum(PAYMENT_CODES) }).nullable(), at: z.iso.datetime() }),
+  ]);
+
+  app.post('/api/admin/competitions/:id/greffe/sync', zValidator('json', z.object({ ops: z.array(greffeOp).max(1000) })), async (c) => {
+    const competition = await competitionById(idParam(c, 'id'));
+    const result = await applyGreffeOps(db, competition, c.req.valid('json').ops);
+    return c.json({ ...result, data: await greffeData(db, competition) });
+  });
+
+  app.get('/api/admin/greffe/scan/:token', async (c) => {
+    return c.json(await scanToken(db, c.req.param('token')));
+  });
+
+  app.get('/api/admin/competitions/:id/export/tresorier', async (c) => {
+    const competition = await competitionById(idParam(c, 'id'));
+    const data = await greffeData(db, competition);
+    const archerById = new Map(data.archers.map((a) => [a.id, a]));
+    const departById = new Map(data.departs.map((d) => [d.id, d]));
+    const euros = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(2).replace('.', ','));
+    const header = ['Départ', 'Nom', 'Prénom', 'Licence', 'Club', 'Statut', 'Tarif', 'Présent', 'Moyen de paiement', 'Montant encaissé', 'Encaissé le'];
+    const lines = data.entries
+      .map((e) => ({ e, a: archerById.get(e.archerId)!, d: departById.get(e.departId)! }))
+      .sort((x, y) => data.departs.indexOf(x.d) - data.departs.indexOf(y.d) || x.a.lastName.localeCompare(y.a.lastName, 'fr'))
+      .map(({ e, a, d }) =>
+        [
+          d.label,
+          a.lastName,
+          a.firstName,
+          a.licence,
+          a.club,
+          e.status === 'confirmed' ? 'Inscrit' : 'Annulé après paiement',
+          euros(a.price),
+          e.presentAt ? 'oui' : 'non',
+          e.paymentMethod ? paymentLabel(e.paymentMethod) : '',
+          euros(e.paidAmount),
+          e.paidAt ? e.paidAt.toISOString() : '',
+        ]
+          .map(csvCell)
+          .join(';'),
+      );
+    const f = data.finance;
+    const summary = [
+      [],
+      ['Total attendu', euros(f.expected)],
+      ['Total encaissé', euros(f.collected)],
+      ...Object.entries(f.byMethod).map(([method, m]) => [`dont ${paymentLabel(method)}`, euros(m.amount), `${m.count} paiement(s)`]),
+      ['Reste à encaisser (présents)', euros(f.remaining)],
+      ['Présents', String(f.present)],
+      ['Absents', String(f.absent)],
+    ].map((row) => row.map(csvCell).join(';'));
+    c.header('Content-Type', 'text/csv; charset=utf-8');
+    c.header('Content-Disposition', `attachment; filename="tresorier-${competition.slug}.csv"`);
+    return c.body('\uFEFF' + [header.map(csvCell).join(';'), ...lines, ...summary].join('\r\n') + '\r\n');
   });
 
   return app;
