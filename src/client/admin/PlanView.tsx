@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { planWarnings } from '../../shared/buttes';
 import { normalizeClub } from '../../shared/categories';
 import { api, type AdminDepart, type Plan } from '../api';
 import { useAsync } from '../components';
@@ -112,6 +113,8 @@ export function PlanView({ departs, archived = false }: { departs: AdminDepart[]
 }
 
 export function PlanGrid({ plan, publicView = false, edit }: { plan: Plan; publicView?: boolean; edit?: Edit }) {
+  const warnings = !publicView && plan.manual ? planWarnings(plan.buttes, plan.depart.buttes) : [];
+  const warned = new Set(warnings.flatMap((w) => w.buttes));
   const buttes = edit
     ? Array.from({ length: plan.depart.buttes }, (_, i) => plan.buttes.find((b) => b.butte === i + 1) ?? { butte: i + 1, kind: '', positions: [] })
     : plan.buttes;
@@ -155,12 +158,22 @@ export function PlanGrid({ plan, publicView = false, edit }: { plan: Plan; publi
           </div>
         </div>
       )}
-      {!publicView && plan.monoClub > 0 && (
+      {warnings.length > 0 && (
+        <div className="alert warn plan-warnings no-print">
+          <strong>
+            {warnings.length} règle{warnings.length > 1 ? 's' : ''} de placement non respectée{warnings.length > 1 ? 's' : ''}
+          </strong>
+          <ul>
+            {warnings.map((w) => (
+              <li key={w.message}>{w.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!publicView && !plan.manual && plan.monoClub > 0 && (
         <div className="alert warn">
-          {plan.monoClub} cible(s) n'ont que des archers d'un même club, ou un archer seul (en rouge)
-          {plan.manual
-            ? '.'
-            : " : il n'y a pas assez d'archers d'autres clubs avec ce blason pour les mélanger. Modifiez le placement à la main si besoin."}
+          {plan.monoClub} cible(s) n'ont que des archers d'un même club, ou un archer seul (en rouge) : il n'y a pas assez d'archers d'autres clubs avec
+          ce blason pour les mélanger. Modifiez le placement à la main si besoin.
         </div>
       )}
       {plan.buttes.length === 0 && plan.unplaced.length === 0 && <p>Aucun inscrit confirmé sur ce départ.</p>}
@@ -209,9 +222,16 @@ export function PlanGrid({ plan, publicView = false, edit }: { plan: Plan; publi
             );
           };
           return (
-            <section key={b.butte} className={`butte kind-${b.kind || 'empty'}`}>
+            <section key={b.butte} className={`butte kind-${b.kind || 'empty'} ${warned.has(b.butte) ? 'warned' : ''}`}>
               <header>
-                <span>Cible {b.butte}</span>
+                <span>
+                  {warned.has(b.butte) && (
+                    <span className="warn-mark" title={warnings.filter((w) => w.buttes.includes(b.butte)).map((w) => w.message).join('\n')}>
+                      ⚠{' '}
+                    </span>
+                  )}
+                  Cible {b.butte}
+                </span>
                 <span>{KIND_LABELS[b.kind] ?? 'vide'}</span>
               </header>
               <div className="halves">

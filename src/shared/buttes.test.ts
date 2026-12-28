@@ -8,6 +8,7 @@ import {
   layout,
   place,
   placeNewcomers,
+  planWarnings,
   remainingPlaces,
   slotRefusal,
   type FaceCounts,
@@ -263,5 +264,35 @@ describe('placement manuel', () => {
     expect(slots.get('n1')).toEqual({ butte: 1, letter: 'B' });
     expect(slots.get('n2')).toEqual({ butte: 2, letter: 'B' });
     expect(unplaced).toEqual(['n3']);
+  });
+});
+
+describe('avertissements du plan', () => {
+  const p = (letter: string, face: Face, club: string) => ({ letter, face, club });
+
+  it('ne signale rien sur un plan conforme', () => {
+    const plan = [
+      { butte: 14, positions: [p('A', '60', 'Riom'), p('C', '60', 'Vichy')] },
+      { butte: 15, positions: [p('A', '40', 'Riom'), p('B', 'TCO', 'Thiers'), p('C', '40', 'Vichy'), p('D', 'TCO', 'Riom')] },
+    ];
+    expect(planWarnings(plan, 15)).toEqual([]);
+  });
+
+  it('signale archer seul, club unique, ordre des blasons, cibles vides à droite et passages déséquilibrés', () => {
+    const plan = [
+      { butte: 1, positions: [p('A', 'TCO', 'Riom')] },
+      { butte: 2, positions: [p('A', 'TCL', 'Riom'), p('C', '40', 'Riom'), p('B', '40', 'Vichy')] },
+      { butte: 4, positions: [p('A', '60', 'Thiers'), p('B', '60', 'Vichy')] },
+    ];
+    const messages = planWarnings(plan, 5).map((w) => w.message);
+    expect(messages).toEqual([
+      'Cible 1 : un archer seul, sans marqueur ni contre-marqueur',
+      "Cible 2 : 40 cm à droite et trispot classique à gauche, l'ordre est inversé",
+      'Cibles 1 et 2 : trispot poulies à gauche de 40 cm (ordre attendu de gauche à droite : 80, 60, 40, trispot classique, trispot poulies)',
+      'Cibles 2 et 4 : trispot classique à gauche de 60 cm (ordre attendu de gauche à droite : 80, 60, 40, trispot classique, trispot poulies)',
+      'Cibles 3, 5 vides à droite de cibles occupées : les cibles vides vont à gauche',
+      'Passages déséquilibrés : 5 archers en AB, 1 en CD',
+    ]);
+    expect(planWarnings([{ butte: 3, positions: [p('A', '40', 'Riom'), p('C', '40', 'Riom')] }], 3)[0]!.message).toContain('même club (Riom)');
   });
 });
