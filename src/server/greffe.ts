@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import { priceFor } from '../shared/categories';
 import { finance, FREE_METHOD, type Finance, type FinanceEntry, type PaymentMethod } from '../shared/greffe';
-import { splitList } from '../shared/mandat';
+import { ageCategoryFor, checkLicence, seasonYear, type LicenceCheck } from '../shared/licence';
+import { parisToday, splitList } from '../shared/mandat';
 import type { Db } from './db';
-import { archers, departs, entries, type Archer, type Competition, type Entry } from './db/schema';
+import { archers, departs, entries, licensees, type Archer, type Competition, type Entry, type Licensee } from './db/schema';
 import { pricesOf } from './emails';
 import { archerFace, competitionTargets, HttpError } from './registrations';
 
 export const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+export type GreffeFfta = LicenceCheck & { lastName?: string; firstName?: string; club?: string; birthYear?: number | null; ageCategory?: string | null };
 
 export type GreffeOp =
   | { entryId: string; kind: 'present'; value: boolean; at: string }
@@ -47,6 +50,29 @@ export async function greffeData(db: Db, competition: Competition) {
   const targets = await competitionTargets(db, competition.id);
   const seen = new Map<string, Archer>();
   for (const { archer } of rows) seen.set(archer.id, archer);
+  const season = seasonYear(competition.registrationDeadline ?? parisToday());
+  const [anyLicensee] = await db.select({ licence: licensees.licence }).from(licensees).limit(1);
+  const licences = [...new Set([...seen.values()].map((a) => a.licence))];
+  const known = new Map<string, Licensee>();
+  if (anyLicensee && licences.length > 0) {
+    for (const l of await db.select().from(licensees).where(inArray(licensees.licence, licences))) known.set(l.licence, l);
+  }
+  const fftaOf = (archer: Archer): GreffeFfta | null => {
+    if (!anyLicensee) return null;
+    const l = known.get(archer.licence);
+    return {
+      ...checkLicence(archer, l, season),
+      ...(l
+        ? {
+            lastName: l.lastName,
+            firstName: l.firstName,
+            club: l.club,
+            birthYear: l.birthYear,
+            ageCategory: l.birthYear === null ? null : ageCategoryFor(l.birthYear, season),
+          }
+        : {}),
+    };
+  };
   return {
     competition: {
       id: competition.id,
@@ -71,6 +97,7 @@ export async function greffeData(db: Db, competition: Competition) {
       comment: a.comment,
       note: a.note,
       price: priceFor(a.ageCategory, pricesOf(competition)),
+      ffta: fftaOf(a),
     })),
     entries: rows.map(({ entry }) => ({
       id: entry.id,

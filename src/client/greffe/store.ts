@@ -18,6 +18,15 @@ export type GreffeArcher = {
   comment: string;
   note: string;
   price: number | null;
+  ffta: {
+    state: 'verified' | 'name' | 'unknown' | 'status';
+    category?: string;
+    lastName?: string;
+    firstName?: string;
+    club?: string;
+    birthYear?: number | null;
+    ageCategory?: string | null;
+  } | null;
 };
 
 export type GreffeEntry = {

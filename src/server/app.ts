@@ -8,7 +8,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
-import { canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
+import { AGE_CODES, canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
 import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, parisToday, splitList } from '../shared/mandat';
 import { PAYMENT_CODES, paymentLabel } from '../shared/greffe';
 import { computeStats, slugify } from '../shared/stats';
@@ -39,12 +39,13 @@ import {
   type EntryWithArcher,
 } from './registrations';
 import { healthCheck } from './health';
+import { searchLicensees } from './licenseeSearch';
 
 export type AppConfig = AuthConfig;
 
 z.config(z.locales.fr());
 
-const zValidator = <T extends z.ZodType>(target: 'json', schema: T) =>
+const zValidator = <T extends z.ZodType, K extends 'json' | 'query'>(target: K, schema: T) =>
   baseValidator(target, schema, (result, c) => {
     if (!result.success) {
       const issue = result.error.issues[0];
@@ -897,6 +898,32 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const [row] = await db.select({ n: count() }).from(licensees);
     return c.json({ count: row?.n ?? 0, importedAt: await licenseesImportedAt() });
   });
+
+  app.get(
+    '/api/admin/licensees/search',
+    zValidator(
+      'query',
+      z.object({
+        q: z.string().trim().max(80).optional(),
+        firstName: z.string().trim().max(80).optional(),
+        club: z.string().trim().max(120).optional(),
+        sex: z.enum(['F', 'H']).optional(),
+        category: z.enum(AGE_CODES as [string, ...string[]]).optional(),
+        status: z.enum(['valid', 'invalid']).optional(),
+        competition: z.string().regex(/^\d{1,9}$/).optional(),
+        limit: z.string().regex(/^\d{1,3}$/).optional(),
+        offset: z.string().regex(/^\d{1,6}$/).optional(),
+      }),
+    ),
+    async (c) => {
+      const { competition: id, limit, offset, ...query } = c.req.valid('query');
+      const competition = id === undefined ? undefined : await competitionById(Number(id));
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        await searchLicensees(db, { ...query, limit: Math.min(Math.max(Number(limit ?? 50), 1), 100), offset: Number(offset ?? 0) }, season(competition)),
+      );
+    },
+  );
 
   app.post('/api/admin/licensees', async (c) => {
     const rows = parseFftaFile(Buffer.from(await c.req.arrayBuffer()));

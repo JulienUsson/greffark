@@ -12,6 +12,8 @@ test('le greffe pointe et encaisse, y compris hors ligne, puis synchronise', asy
   await expect(page).toHaveURL(new RegExp(`/admin/${competition.id}/greffe`));
   const martinRow = page.locator('.greffe-row', { hasText: 'MARTIN' });
   await expect(martinRow).toHaveClass(/highlighted/);
+  await expect(martinRow.locator('.licence-check')).toContainText('100001A');
+  await expect(martinRow.locator('.licence-check')).toContainText('base FFTA non importée');
   await martinRow.getByRole('button', { name: /^Encaisser/ }).click();
   await expect(martinRow.getByText(`Encaisser aussi le ${d2!.label}`)).toBeVisible();
   await martinRow.getByRole('button', { name: 'Espèces' }).click();

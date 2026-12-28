@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react';
 import { api, type LicenseesStatus } from '../api';
 import { useAsync } from '../components';
+import { LicenseeSearch } from './LicenseeSearch';
 
 const FFTA_FILE = 'https://dirigeant.ffta.fr/ianseo/download/parametres_ianseo.ffta';
 
@@ -14,6 +15,7 @@ export function Licensees() {
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string>();
   const [over, setOver] = useState(false);
+  const [searching, setSearching] = useState(false);
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     setImporting(true);
@@ -61,6 +63,14 @@ export function Licensees() {
           </>
         )}
       </p>
+      {imported && (
+        <div className="licensee-search-box">
+          <button type="button" className={searching ? '' : 'secondary'} onClick={() => setSearching(!searching)}>
+            {searching ? 'Fermer la recherche' : 'Rechercher un licencié'}
+          </button>
+          {searching && <LicenseeSearch />}
+        </div>
+      )}
       <ol className="steps-list">
         <li>
           Connectez-vous à l'
@@ -102,8 +112,9 @@ export function Licensees() {
       </label>
       {error && <div className="alert error">{error}</div>}
       <p className="hint">
-        Seuls la licence, le nom, le prénom, le sexe, l'année de naissance, le club et le statut sont gardés. Aucune donnée n'est affichée sans la licence et le
-        nom exacts, et le nombre de recherches est limité. La base est supprimée quand le dernier concours en cours est archivé.
+        Seuls la licence, le nom, le prénom, le sexe, l'année de naissance, le club et le statut sont gardés. Côté public, aucune donnée n'est affichée sans la
+        licence et le nom exacts, et le nombre de recherches est limité ; la recherche par nom, club ou catégorie est réservée à l'administration. La base est
+        supprimée quand le dernier concours en cours est archivé.
         {imported && (
           <>
             {' '}
