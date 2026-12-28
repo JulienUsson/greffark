@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import QRCode from 'qrcode';
 import { zValidator as baseValidator } from '@hono/zod-validator';
 import { and, asc, count, desc, eq, inArray, isNull, like, ne } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
@@ -18,7 +17,7 @@ import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
 import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, organizerMail, type OrganizerEvent } from './emails';
-import { applyGreffeOps, competitionFinance, greffeData, scanToken } from './greffe';
+import { applyGreffeOps, competitionFinance, greffeData } from './greffe';
 import { competitionFill } from './notifications';
 import { promotionMails as buildPromotionMails } from './waitlist';
 import { parseFftaFile } from './licensees';
@@ -222,10 +221,6 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
   });
 
-  app.use('/api/registrations/:token/:file{qr\\.(png|svg)}', async (c, next) => {
-    await next();
-    c.header('Cross-Origin-Resource-Policy', 'cross-origin');
-  });
 
   app.use(
     '*',
@@ -656,18 +651,6 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     return c.json(await publicArcher(await findByToken(c.req.param('token'))));
   });
 
-  app.get('/api/registrations/:token/:file{qr\\.(png|svg)}', async (c) => {
-    const archer = await findByToken(c.req.param('token'));
-    const url = `${config.publicUrl}/greffe/${archer.token}`;
-    const options = { margin: 1, errorCorrectionLevel: 'M' as const, color: { dark: '#12284a', light: '#ffffff' } };
-    c.header('Cache-Control', 'private, max-age=86400');
-    if (c.req.param('file') === 'qr.svg') {
-      c.header('Content-Type', 'image/svg+xml');
-      return c.body(await QRCode.toString(url, { ...options, type: 'svg' }));
-    }
-    c.header('Content-Type', 'image/png');
-    return c.body(new Uint8Array(await QRCode.toBuffer(url, { ...options, width: 320 })));
-  });
 
   app.put('/api/registrations/:token/comment', zValidator('json', z.object({ comment: z.string().trim().max(500) })), async (c) => {
     const archer = await findByToken(c.req.param('token'));
@@ -1241,9 +1224,6 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     return c.json({ ...result, data: await greffeData(db, competition) });
   });
 
-  app.get('/api/admin/greffe/scan/:token', async (c) => {
-    return c.json(await scanToken(db, c.req.param('token')));
-  });
 
   app.get('/api/admin/competitions/:id/export/tresorier', async (c) => {
     const competition = await competitionById(idParam(c, 'id'));

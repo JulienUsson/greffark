@@ -20,5 +20,4 @@ test('la place libérée est proposée au premier de la liste d’attente, qui l
   await expect(page.getByText('elle vous est réservée jusqu')).toBeVisible();
   await page.getByRole('button', { name: 'Je confirme ma place' }).click();
   await expect(page.locator('.pill', { hasText: 'Inscrit' })).toBeVisible();
-  await expect(page.getByAltText('QR code à présenter au greffe')).toBeVisible();
 });

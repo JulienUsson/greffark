@@ -2215,26 +2215,6 @@ button.chip {
   cursor: help;
 }
 
-.greffe-qr {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-}
-
-.greffe-qr img {
-  flex: none;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: #fff;
-}
-
-@media (max-width: 560px) {
-  .greffe-qr {
-    flex-direction: column;
-    text-align: center;
-  }
-}
-
 .tab-link {
   margin-left: auto;
   align-self: center;
@@ -2384,19 +2364,6 @@ button.chip {
   background: var(--danger-bg);
   color: var(--danger);
   border-color: var(--danger);
-}
-
-.scanner {
-  display: grid;
-  gap: 8px;
-  justify-items: center;
-  margin-bottom: 16px;
-}
-
-.scanner video {
-  width: min(100%, 420px);
-  border-radius: 12px;
-  background: #000;
 }
 
 .finance {

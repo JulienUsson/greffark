@@ -50,9 +50,6 @@ export const button = (href: string, label: string) =>
 export const total = (label: string, amount: string) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;border-collapse:separate"><tr><td style="background:${C.navy};border-radius:10px;padding:16px 20px"><div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:${C.gold}">${esc(label)}</div><div style="font-family:${DISPLAY};font-size:30px;font-weight:700;color:#ffffff;line-height:1.2">${esc(amount)}</div></td></tr></table>`;
 
-export const qrCode = (src: string, caption: string) =>
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 18px"><tr><td align="center" style="border:1px solid ${C.border};border-radius:10px;padding:16px"><img src="${esc(src)}" width="160" height="160" alt="QR code à présenter au greffe" style="display:block;margin:0 auto 8px;width:160px;height:160px"><div style="font-size:14px;color:${C.muted}">${esc(caption)}</div></td></tr></table>`;
-
 export type DepartLine = { label: string; position: number; confirmed: boolean; detail?: string };
 
 export const archerCard = (a: { name: string; details: string[]; departs: DepartLine[]; link?: { href: string; label: string } }) => {
