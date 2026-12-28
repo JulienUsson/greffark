@@ -1,3 +1,4 @@
+import type { Finance } from '../shared/greffe';
 import type { FaceCounts } from '../shared/buttes';
 import type { Face } from '../shared/categories';
 import type { LicenceCheck } from '../shared/licence';
@@ -142,7 +143,7 @@ export type AdminEntry = {
   };
 };
 
-export type Overview = { settings: Settings; departs: AdminDepart[]; assets: Asset[]; entries: AdminEntry[] };
+export type Overview = { settings: Settings; departs: AdminDepart[]; assets: Asset[]; entries: AdminEntry[]; finance: Finance };
 
 export type Plan = {
   depart: { id: number; label: string; buttes: number };

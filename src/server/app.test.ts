@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
+import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app';
@@ -1069,5 +1070,81 @@ describe('placement manuel', () => {
     const entry = (await db.select().from(schema.entries))[0]!;
     expect((await app.request(`/api/admin/plan/${departIds[0]}/move`, json('POST', { entryId: entry.id, butte: 1, letter: 'A' }))).status).toBe(401);
     expect(reg.token).toBeTruthy();
+  });
+});
+
+describe('greffe', () => {
+  const sync = (cookie: string, ops: unknown[]) => app.request(`${A()}/greffe/sync`, json('POST', { ops }, cookie));
+
+  it('pointe, encaisse au tarif de la catégorie et garde la dernière action', async () => {
+    const adult = await (await register({ lastName: 'Adulte', departIds: [departIds[0], departIds[1]] })).json();
+    await register({ lastName: 'Jeune', ageCategory: 'U15', weapon: 'CL' });
+    const cookie = await adminCookie();
+    const data = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
+    expect(data.entries).toHaveLength(3);
+    const adultArcher = data.archers.find((a: { lastName: string }) => a.lastName === 'Adulte');
+    expect(adultArcher.price).toBe(1000);
+    expect(adultArcher.tokenHash).toBe(createHash('sha256').update(adult.token).digest('hex'));
+    expect(JSON.stringify(data)).not.toContain(adult.token);
+    const [first, second] = data.entries.filter((e: { archerId: string }) => e.archerId === adultArcher.id);
+    const young = data.entries.find((e: { archerId: string }) => e.archerId !== adultArcher.id);
+    const t = (s: number) => new Date(Date.now() - 60_000 + s * 1000).toISOString();
+    const res = await sync(cookie, [
+      { entryId: first.id, kind: 'present', value: true, at: t(1) },
+      { entryId: first.id, kind: 'paid', value: { method: 'especes' }, at: t(1) },
+      { entryId: second.id, kind: 'paid', value: { method: 'especes' }, at: t(1) },
+      { entryId: young.id, kind: 'paid', value: { method: 'offert' }, at: t(2) },
+      { entryId: young.id, kind: 'present', value: true, at: t(3) },
+      { entryId: young.id, kind: 'present', value: false, at: t(0) },
+    ]);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.entries.find((e: { id: string }) => e.id === young.id).presentAt).not.toBeNull();
+    expect(body.data.finance).toMatchObject({ entries: 3, present: 2, absent: 1, expected: 2700, collected: 2000, remaining: 0 });
+    expect(body.data.finance.byMethod).toEqual({ especes: { count: 2, amount: 2000 }, offert: { count: 1, amount: 0 } });
+    expect((await (await sync(cookie, [{ entryId: first.id, kind: 'paid', value: null, at: t(0) }])).json()).ignored).toBe(1);
+    expect((await (await sync(cookie, [{ entryId: first.id, kind: 'paid', value: null, at: t(5) }])).json()).data.finance.collected).toBe(1000);
+    const overview = await (await app.request(`${A()}/overview`, { headers: { Cookie: cookie } })).json();
+    expect(overview.finance.collected).toBe(1000);
+    const csv = await (await app.request(`${A()}/export/tresorier`, { headers: { Cookie: cookie } })).text();
+    expect(csv).toContain('"Adulte";"Jean"');
+    expect(csv).toContain('"Total encaissé";"10,00"');
+    expect(csv).toContain('"dont Espèces";"10,00";"1 paiement(s)"');
+  });
+
+  it('refuse un moyen de paiement inconnu, une date invalide et les requêtes non connectées', async () => {
+    await register();
+    const cookie = await adminCookie();
+    const entry = (await db.select().from(schema.entries))[0]!;
+    expect((await sync(cookie, [{ entryId: entry.id, kind: 'paid', value: { method: 'bitcoin' }, at: new Date().toISOString() }])).status).toBe(400);
+    expect((await sync(cookie, [{ entryId: entry.id, kind: 'present', value: true, at: 'hier' }])).status).toBe(400);
+    expect((await app.request(`${A()}/greffe`)).status).toBe(401);
+    expect((await app.request(`${A()}/greffe/sync`, json('POST', { ops: [] }))).status).toBe(401);
+  });
+
+  it('retrouve un archer depuis son QR code et sert le QR code en PNG et SVG', async () => {
+    const reg = await (await register()).json();
+    const cookie = await adminCookie();
+    const png = await app.request(`/api/registrations/${reg.token}/qr.png`);
+    expect(png.headers.get('content-type')).toBe('image/png');
+    expect(png.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+    expect(new Uint8Array(await png.arrayBuffer()).slice(1, 4)).toEqual(new TextEncoder().encode('PNG'));
+    expect(await (await app.request(`/api/registrations/${reg.token}/qr.svg`)).text()).toContain('<svg');
+    expect((await app.request('/api/registrations/inconnu/qr.png')).status).toBe(404);
+    const scan = await (await app.request(`/api/admin/greffe/scan/${reg.token}`, { headers: { Cookie: cookie } })).json();
+    const archer = (await db.select().from(schema.archers))[0]!;
+    expect(scan).toEqual({ competitionId, archerId: archer.id });
+    expect((await app.request(`/api/admin/greffe/scan/${reg.token}`)).status).toBe(401);
+    expect(mailer.sent[0]!.html).toContain(`https://inscriptions.example.org/api/registrations/${reg.token}/qr.png`);
+  });
+
+  it('garde le bilan financier à l’archivage sans le publier dans l’historique', async () => {
+    await register();
+    const cookie = await adminCookie();
+    const entry = (await db.select().from(schema.entries))[0]!;
+    await sync(cookie, [{ entryId: entry.id, kind: 'paid', value: { method: 'cb' }, at: new Date().toISOString() }]);
+    const archived = await (await app.request(`${A()}/archive`, json('POST', { confirm: 'ARCHIVER' }, cookie))).json();
+    expect(archived.stats.finance).toMatchObject({ collected: 1000, byMethod: { cb: { count: 1, amount: 1000 } } });
+    expect(JSON.stringify(await (await app.request('/api/public')).json())).not.toContain('collected');
   });
 });

@@ -44,6 +44,13 @@ Les départs sont créés avec leur nombre de cibles, chaque archer arrive sur s
             <p className="hint">Toutes les inscriptions (y compris la liste d'attente), lisible dans Excel ou LibreOffice.</p>
           </div>
           <div className="card">
+            <h2>Trésorerie</h2>
+            <a className="button secondary" href={`/api/admin/competitions/${id}/export/tresorier`}>
+              Récapitulatif pour le trésorier (CSV)
+            </a>
+            <p className="hint">Une ligne par inscription (présent, moyen de paiement, montant encaissé), puis les totaux par moyen de paiement.</p>
+          </div>
+          <div className="card">
             <h2>Après le concours</h2>
             <p>
               Une fois le concours terminé et les résultats envoyés, archivez-le : il passe dans l'historique avec ses statistiques, et les données personnelles

@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { FinanceSummary } from '../greffe/FinanceSummary';
 import { FACES } from '../../shared/buttes';
 import { FACE_LABELS } from '../../shared/categories';
 import { ARCHERS_PER_BUTTE } from '../../shared/mandat';
@@ -44,6 +46,18 @@ export function Dashboard({ data }: { data: Overview }) {
         ))}
       </div>
       <p className="hint">Les places restantes ne s'additionnent pas : une place en 40 cm et une place en trispot peuvent être la même moitié de cible.</p>
+      <div className="card">
+        <h2>Bilan financier</h2>
+        <FinanceSummary finance={data.finance} departs={data.departs} />
+        <div className="actions">
+          <Link className="button" to={`/admin/${data.settings.id}/greffe`}>
+            Ouvrir le greffe
+          </Link>
+          <a className="button secondary" href={`/api/admin/competitions/${data.settings.id}/export/tresorier`}>
+            Récapitulatif pour le trésorier (CSV)
+          </a>
+        </div>
+      </div>
     </>
   );
 }
