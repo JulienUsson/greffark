@@ -3,7 +3,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
+import { phpUnserialize } from './php';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app';
 import { schema, seed, type Db } from './db';
@@ -496,6 +497,60 @@ describe('administration', () => {
       '##TARGET##\t111111A\tCL\tS1H\t1',
       '',
     ]);
+  });
+
+  it('exporte le concours complet au format .ianseo', async () => {
+    await db
+      .update(schema.competitions)
+      .set({ name: 'Concours test', startDate: '2027-01-16', endDate: '2027-01-17', venue: 'Gymnase', address: '1 rue X 63370 Lempdes', organizer: 'Club organisateur' });
+    await db.update(schema.departs).set({ day: '2027-01-16', warmup: '13:30', finish: '17:30' }).where(eq(schema.departs.id, departIds[0]!));
+    await db.insert(schema.licensees).values({ licence: '111111A', lastName: 'MARTIN', firstName: 'Léa', sex: 'F', club: 'Club A', clubCode: '1063001' });
+    await register({ licence: '111111A', lastName: 'MARTIN', firstName: 'léa', sex: 'F', trispot: true, club: 'Club A' });
+    await register({ licence: '222222B', weapon: 'CO', club: 'Club B' });
+    await register({ licence: '333333C', ageCategory: 'U13', club: 'Club B', departIds: [departIds[1]] });
+    await register({ licence: '444444D', ageCategory: 'DEB', club: 'Club B' });
+    const cookie = await adminCookie();
+    const res = await app.request(`${A()}/export/ianseo-concours`, { headers: { Cookie: cookie } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain(`GRF${String(competitionId).padStart(3, '0')}-`);
+    const gara = phpUnserialize(inflateSync(Buffer.from(await res.arrayBuffer()))) as Record<string, any>;
+    expect(gara.Tournament).toMatchObject({
+      ToCode: `GRF${String(competitionId).padStart(3, '0')}`,
+      ToName: 'Concours test',
+      ToWhere: 'Lempdes',
+      ToVenue: 'Gymnase',
+      ToWhenFrom: '2027-01-16',
+      ToWhenTo: '2027-01-17',
+      ToNumSession: '3',
+      ToLocRule: 'FR',
+      ToTypeName: 'Type_Indoor 18',
+    });
+    expect(gara.Session.map((s: any) => [s.SesOrder, s.SesName, s.SesTar4Session, s.SesDtStart])).toEqual([
+      ['1', 'Départ 1', '15', '2027-01-16 13:30:00'],
+      ['2', 'Départ 2', '15', '0000-00-00 00:00:00'],
+      ['3', 'Départ 3', '15', '0000-00-00 00:00:00'],
+    ]);
+    expect(gara.AvailableTarget).toHaveLength(3 * 15 * 4);
+    expect(gara.DistanceInformation).toHaveLength(6);
+    const countries = Object.values(gara.Countries) as any[];
+    expect(countries.map((c) => [c.CoCode, c.CoName])).toEqual([
+      ['1063001', 'Club A'],
+      ['CLUBB', 'Club B'],
+    ]);
+    const faces = new Map((gara.TargetFaces as any[]).map((f) => [f.TfId, f.TfName]));
+    const rows = (Object.values(gara.Entries) as any[]).map((e) => {
+      const qu = gara.Qualifications.find((q: any) => q.QuId === e.EnId);
+      const ind = gara.Individuals.find((i: any) => i.IndId === e.EnId);
+      const country = countries.find((c) => c.CoId === e.EnCountry);
+      return [e.EnCode, e.EnFirstName, e.EnName, e.EnSex, e.EnDivision, e.EnClass, faces.get(e.EnTargetFace), qu.QuSession, qu.QuTargetNo, ind?.IndEvent, country.CoCode];
+    });
+    expect(rows).toEqual([
+      ['111111A', 'Martin', 'Léa', '1', 'CL', 'S1F', 'Trispot Classique 6-10 40cm', '1', '1015A', 'S1FCL', '1063001'],
+      ['222222B', 'Dupont', 'Jean', '0', 'CO', 'S1H', 'Trispot Poulie 6-10 40cm', '1', '1015C', 'S1HCO', 'CLUBB'],
+      ['444444D', 'Dupont', 'Jean', '0', 'CL', 'DEB', 'Blason Débutant/Découverte', '1', expect.stringMatching(/^1\d{3}[A-D]$/), 'DEB', 'CLUBB'],
+      ['333333C', 'Dupont', 'Jean', '0', 'CL', 'U13H', 'Blason Unique 60cm', '2', '2015A', 'U13HCL', 'CLUBB'],
+    ]);
+    expect((await app.request(`${A()}/export/ianseo-concours`)).status).toBe(401);
   });
 
   it('donne le plan des cibles d’un départ, cibles vides à gauche', async () => {

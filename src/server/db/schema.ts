@@ -54,6 +54,7 @@ export const licensees = pgTable('licensees', {
   sex: text('sex').notNull(),
   birthYear: integer('birth_year'),
   club: text('club').notNull(),
+  clubCode: text('club_code').notNull().default(''),
   status: integer('status').notNull().default(0),
 });
 

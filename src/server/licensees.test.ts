@@ -14,8 +14,8 @@ describe('lecture du fichier parametres_ianseo.ffta', () => {
   it('lit le JSON compressé zlib comme Ianseo, en ne gardant que le nécessaire', () => {
     const parsed = parseFftaFile(deflateSync(Buffer.from(JSON.stringify(rows))));
     expect(parsed).toEqual([
-      { licence: '123456A', lastName: 'MARTIN', firstName: 'Léa', sex: 'F', birthYear: 2010, club: "Ar'Club Land", status: 0 },
-      { licence: '654321B', lastName: 'DURAND', firstName: 'Paul', sex: 'H', birthYear: 1980, club: 'Club Voisin', status: 9 },
+      { licence: '123456A', lastName: 'MARTIN', firstName: 'Léa', sex: 'F', birthYear: 2010, club: "Ar'Club Land", clubCode: '1063001', status: 0 },
+      { licence: '654321B', lastName: 'DURAND', firstName: 'Paul', sex: 'H', birthYear: 1980, club: 'Club Voisin', clubCode: '0975002', status: 9 },
     ]);
   });
 

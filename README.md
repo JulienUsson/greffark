@@ -166,6 +166,22 @@ Le fichier est confié par la FFTA aux organisateurs pour Ianseo : vérifier que
 
 ## Import dans Ianseo
 
+### Concours complet (.ianseo)
+
+Administration Greffark ⇒ Exports ⇒ « Télécharger le concours Ianseo (.ianseo) », puis dans Ianseo : Compétition ⇒ Import d'une compétition.
+
+Le fichier contient tout le concours : règlement français salle 18 m sélectif (divisions, catégories, épreuves et blasons d'Ianseo), nom, dates, lieu et organisateur, un départ par départ Greffark avec son nom, son jour, ses horaires et son nombre de cibles, les clubs et les archers inscrits sur leur cible avec leur blason (trispot compris).
+
+- Le concours porte le code `GRF<numéro>` (ex. `GRF001`). Réimporter le fichier remplace dans Ianseo le concours de même code, **scores compris** : à faire avant le début des tirs.
+- Les codes clubs sont ceux de la base des licenciés FFTA importée dans Greffark (`CountryCode`) ; sans elle, ou pour un club absent, un code est fabriqué à partir du nom du club. Les dates de naissance ne sont pas exportées.
+- Il faut Ianseo 2025-02-10 ou plus récent.
+
+Le fichier est construit à partir d'un modèle exporté par Ianseo 2025-02-10 (`ianseo/salle-18m.ianseo` : concours vierge avec un archer fictif qui sert de patron aux lignes générées). Pour le refaire avec une autre version d'Ianseo : créer un concours français Salle 18 m Sélectif, y charger une liste d'un seul archer, puis Compétition ⇒ Export de la compétition.
+
+Testé avec Ianseo 2025-02-10 : un concours de 176 inscriptions sur 3 départs importé ainsi est identique, archer par archer (départ, cible, blason, épreuve, club), au même concours chargé par la liste ci-dessous.
+
+### Liste à coller dans un concours créé à la main
+
 1. Créer le concours dans Ianseo : règlement français, type Salle 18 m, sous-type Sélectif.
 2. Charger la base des licenciés FFTA (Participants ⇒ mise à jour des tables) : Ianseo complète les clubs et dates de naissance depuis la licence.
 3. Administration Greffark ⇒ Exports ⇒ « Télécharger le fichier Ianseo ».

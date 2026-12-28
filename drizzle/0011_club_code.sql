@@ -1,0 +1,1 @@
+ALTER TABLE "licensees" ADD COLUMN "club_code" text DEFAULT '' NOT NULL;
