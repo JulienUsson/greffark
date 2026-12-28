@@ -1,0 +1,1 @@
+ALTER TABLE "competitions" ADD COLUMN "review_days" integer DEFAULT 1;

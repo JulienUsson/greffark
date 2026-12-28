@@ -108,7 +108,7 @@ export function Manage() {
             ) : (
               <div key={e.departId} className="depart" style={{ cursor: 'default' }}>
                 <span className="label" style={{ gridColumn: '1 / 3' }}>
-                  {e.label} <StatusPill status={e.status} />
+                  {e.label} <StatusPill status={e.status} archerView />
                   {e.target && <span className="pill target-pill">Cible {e.target}</span>}
                 </span>
                 <span className="status" style={{ gridColumn: '1 / 3' }}>
@@ -120,6 +120,12 @@ export function Manage() {
             ),
           )}
         </div>
+        {active.some((e) => e.status === 'pending') && (
+          <p className="hint">
+            Votre inscription est arrivée près du concours : l'organisateur doit la valider. Votre place est gardée en attendant, et vous recevrez un email
+            dès qu'il aura décidé.
+          </p>
+        )}
         {active.some((e) => e.status === 'waiting') && (
           <p className="hint">
             {settings.waitlistConfirmHours

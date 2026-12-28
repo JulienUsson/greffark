@@ -32,6 +32,18 @@ export function parisToday(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(now);
 }
 
+export function reviewStartDay(startDate: string | null | undefined, days: number | null | undefined): string | null {
+  if (!startDate || days === null || days === undefined) return null;
+  const d = new Date(`${startDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function needsReview(c: { startDate: string | null; reviewDays: number | null }, now = new Date()): boolean {
+  const from = reviewStartDay(c.startDate, c.reviewDays);
+  return from !== null && parisToday(now) >= from;
+}
+
 export function deadlinePassed(deadline: string | null | undefined, now = new Date()): boolean {
   return Boolean(deadline) && parisToday(now) > deadline!;
 }

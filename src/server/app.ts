@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { AGE_CATEGORIES, faceFor, isValidCombination, normalizeLicence, trispotAllowed, type Weapon } from '../shared/categories';
 import { ianseoImport } from '../shared/ianseo';
 import { AGE_CODES, canParticipate, ageCategoryFor, checkLicence, sameName, seasonYear } from '../shared/licence';
-import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, parisToday, splitList } from '../shared/mandat';
+import { allowedCategories, ARCHERS_PER_BUTTE, deadlinePassed, needsReview, parisToday, splitList } from '../shared/mandat';
 import { PAYMENT_CODES, paymentLabel } from '../shared/greffe';
 import { computeStats, slugify } from '../shared/stats';
 import { adminAuth, type AuthConfig } from './auth';
@@ -16,7 +16,7 @@ import { backupName, createBackup, describeBackup, dumpDatabase, listBackups, re
 import type { Db } from './db';
 import { DEFAULT_DEPARTS } from './db';
 import { archers, assets, competitions, departs, entries, licensees, settings, type Archer, type Competition } from './db/schema';
-import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, organizerMail, type OrganizerEvent } from './emails';
+import { cancellationMail, confirmationMail, groupConfirmationMail, linkMail, organizerMail, reviewedMail, type OrganizerEvent } from './emails';
 import { applyGreffeOps, competitionFinance, greffeData } from './greffe';
 import { competitionFill } from './notifications';
 import { promotionMails as buildPromotionMails } from './waitlist';
@@ -26,6 +26,7 @@ import {
   addEntry,
   archerFace,
   acceptOffer,
+  confirmEntry,
   cancelEntry,
   competitionTargets,
   departPlan,
@@ -95,6 +96,7 @@ const settingsSchema = z
     publicPlan: z.boolean().default(false),
     reminderDays: z.number().int().min(0).max(14).default(3),
     waitlistConfirmHours: z.number().int().min(0).max(168).default(48),
+    reviewDays: z.number().int().min(0).max(30).nullable().default(1),
     notifyMode: z.enum(['off', 'each', 'daily']).default('off'),
     notifyEmails: z
       .string()
@@ -356,7 +358,13 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
   };
 
   const notifyOrganizers = async (competition: Competition, event: OrganizerEvent) => {
-    if (competition.notifyMode !== 'each') return;
+    const review =
+      event.kind === 'inscription'
+        ? event.items.some(({ list }) => list.some(({ entry }) => entry.status === 'pending'))
+        : event.kind === 'ajout'
+          ? event.status === 'pending'
+          : event.promoted.some((p) => p.pending);
+    if (competition.notifyMode !== 'each' && !review) return;
     const mail = organizerMail(competition, event, await competitionFill(db, competition.id), config.publicUrl);
     if (mail.to) await send([mail]);
   };
@@ -485,6 +493,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         info: s.info,
         registrationOpen: isOpen(s),
         waitlistConfirmHours: s.waitlistConfirmHours,
+        review: needsReview(s),
         publicList: s.publicList && !s.archivedAt,
         publicPlan: s.publicPlan && !s.archivedAt,
         prices: { youth: s.priceYouth, adult: s.priceAdult, beginner: s.priceBeginner },
@@ -571,7 +580,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       const list: Archer[] = [];
       for (const a of body.archers) {
         const archer = await createArcher(tx, competition, { ...a, email: body.email, phone: body.phone, comment: body.comment });
-        for (const departId of [...new Set(a.departIds)]) await addEntry(tx, archer, departId);
+        for (const departId of [...new Set(a.departIds)]) await addEntry(tx, archer, departId, { review: needsReview(competition) });
         list.push(archer);
       }
       return list;
@@ -665,7 +674,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const competition = await competitionById(archer.competitionId);
     if (!isOpen(competition)) throw new HttpError(403, 'Les inscriptions sont fermées');
     const before = await archerEntries(archer.id);
-    const entry = await db.transaction((tx) => addEntry(tx, archer, idParam(c, 'departId')));
+    const entry = await db.transaction((tx) => addEntry(tx, archer, idParam(c, 'departId'), { review: needsReview(competition) }));
     const list = await archerEntries(archer.id);
     await send([confirmationMail(competition, archer, list, config.publicUrl)]);
     const previous = before.find((x) => x.entry.id === entry.id);
@@ -693,6 +702,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
           archer: p.archer,
           depart: (await db.select().from(departs).where(eq(departs.id, p.entry.departId)))[0]!,
           offered: p.entry.status === 'offered',
+          pending: p.entry.status === 'pending',
         })),
       );
       await notifyOrganizers(competition, { kind: 'desistement', archer, depart: depart!, promoted: promotedWith });
@@ -743,6 +753,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
         archivedAt: x.archivedAt,
         confirmed: x.archivedAt ? (x.stats?.entries ?? 0) : n(x.id, 'confirmed'),
         waiting: x.archivedAt ? 0 : n(x.id, 'waiting'),
+        pending: x.archivedAt ? 0 : n(x.id, 'pending'),
       })),
     );
   });
@@ -1094,7 +1105,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const [used] = await db
       .select()
       .from(entries)
-      .where(and(eq(entries.departId, id), inArray(entries.status, ['confirmed', 'offered', 'waiting'])));
+      .where(and(eq(entries.departId, id), inArray(entries.status, ['confirmed', 'pending', 'offered', 'waiting'])));
     if (used) throw new HttpError(409, 'Ce départ a des inscrits : annulez-les avant de le supprimer');
     await db.delete(departs).where(eq(departs.id, id));
     return c.json({ ok: true });
@@ -1114,6 +1125,22 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const promoted = await db.transaction((tx) => cancelEntry(tx, row.entry));
     await send([...(body.notify ? [await cancellation(row.archer, row.entry.departId, 'organisateur')] : []), ...(await promotionMails(promoted))]);
     return c.json({ promoted: promoted.length, notified: body.notify && Boolean(row.archer.email) });
+  });
+
+  app.post('/api/admin/entries/:id/review', zValidator('json', z.object({ accept: z.boolean() })), async (c) => {
+    const { accept } = c.req.valid('json');
+    const [row] = await db
+      .select({ entry: entries, archer: archers, depart: departs })
+      .from(entries)
+      .innerJoin(archers, eq(entries.archerId, archers.id))
+      .innerJoin(departs, eq(entries.departId, departs.id))
+      .where(eq(entries.id, z.uuid().safeParse(c.req.param('id')).success ? c.req.param('id') : '00000000-0000-0000-0000-000000000000'));
+    if (!row) throw new HttpError(404, 'Inscription introuvable');
+    const competition = await editable(row.archer.competitionId);
+    if (row.entry.status !== 'pending') throw new HttpError(409, "Cette inscription n'est plus à valider");
+    const promoted = await db.transaction(async (tx) => (accept ? (await confirmEntry(tx, row.entry), []) : cancelEntry(tx, row.entry)));
+    await send([reviewedMail(competition, row.archer, row.depart, accept, config.publicUrl), ...(await promotionMails(promoted))]);
+    return c.json({ status: accept ? 'confirmed' : 'cancelled', promoted: promoted.length });
   });
 
   const editableDepart = async (departId: number) => {
@@ -1186,7 +1213,7 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     const lines = rows.map(({ entry, archer, depart }) =>
       [
         depart.label,
-        entry.status === 'confirmed' ? 'Inscrit' : entry.status === 'offered' ? 'Place proposée' : "Liste d'attente",
+        entry.status === 'confirmed' ? 'Inscrit' : entry.status === 'pending' ? 'À valider' : entry.status === 'offered' ? 'Place proposée' : "Liste d'attente",
         archer.licence,
         archer.lastName,
         archer.firstName,

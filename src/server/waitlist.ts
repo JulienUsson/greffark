@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from './db';
 import { competitions, departs } from './db/schema';
-import { offerExpiredMail, offerMail, promotionMail } from './emails';
+import { offerExpiredMail, offerMail, pendingPromotionMail, promotionMail } from './emails';
 import type { Mail } from './mailer';
 import { expireOffers, type EntryWithArcher } from './registrations';
 
@@ -18,9 +18,9 @@ export async function promotionMails(db: Db, promoted: EntryWithArcher[], public
     ...expired.map(({ entry, archer }) => offerExpiredMail(of(entry.departId).competition, archer, of(entry.departId).depart, publicUrl)),
     ...promoted.map(({ entry, archer }) => {
       const { depart, competition } = of(entry.departId);
-      return entry.status === 'offered' && entry.offerExpiresAt
-        ? offerMail(competition, archer, depart, entry.offerExpiresAt, publicUrl)
-        : promotionMail(competition, archer, depart, publicUrl);
+      if (entry.status === 'offered' && entry.offerExpiresAt) return offerMail(competition, archer, depart, entry.offerExpiresAt, publicUrl);
+      if (entry.status === 'pending') return pendingPromotionMail(competition, archer, depart, publicUrl);
+      return promotionMail(competition, archer, depart, publicUrl);
     }),
   ];
 }

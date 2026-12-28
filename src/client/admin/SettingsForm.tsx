@@ -48,6 +48,7 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
     publicPlan: s.publicPlan,
     reminderDays: s.reminderDays,
     waitlistConfirmHours: s.waitlistConfirmHours,
+    reviewDays: s.reviewDays,
     notifyMode: s.notifyMode,
     notifyEmails: s.notifyEmails,
     registrationDeadline: s.registrationDeadline ?? '',
@@ -176,6 +177,23 @@ export function SettingsForm({ data, onChange }: { data: Overview; onChange: () 
             </select>
             <span className="hint">
               Sans confirmation dans le délai, la place passe à l'archer suivant. Si le délai dépasse le début du concours, l'archer est inscrit directement.
+            </span>
+          </label>
+          <label className="field">
+            <span>Validation manuelle des nouvelles inscriptions</span>
+            <select value={form.reviewDays ?? ''} onChange={(e) => set('reviewDays', e.target.value === '' ? null : Number(e.target.value))}>
+              <option value="">Jamais</option>
+              <option value={0}>Le jour du concours</option>
+              {[1, 2, 3, 7].map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? 'À partir de la veille' : `À partir de ${n} jours avant`}
+                </option>
+              ))}
+            </select>
+            <span className="hint">
+              Les inscriptions arrivées à partir de ce jour (formulaire, départ ajouté, place libérée sur liste d'attente) gardent la place mais restent « à
+              valider » : à valider ou refuser dans Inscrits. Les organisateurs sont prévenus par email, l'archer aussi après la décision. Les inscriptions
+              ajoutées par l'administration ne sont pas concernées.
             </span>
           </label>
           <label className="field">

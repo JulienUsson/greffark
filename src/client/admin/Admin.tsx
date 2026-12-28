@@ -89,6 +89,7 @@ function Competitions({ list }: { list: AdminCompetition[] }) {
           <span className="hint">
             {c.confirmed} inscrits{c.waiting ? ` · ${c.waiting} en attente` : ''}
           </span>
+          {c.pending > 0 && <span className="pill pending">{c.pending} à valider</span>}
         </span>
       )}
     </Link>
@@ -164,6 +165,12 @@ function CompetitionAdmin({ id, onChange }: { id: number; onChange: () => void }
           </>
         )}
       </p>
+      {!archived && tab !== 'entries' && data.entries.some((e) => e.status === 'pending') && (
+        <div className="alert warn review-alert">
+          <span>Des inscriptions arrivées près du concours attendent votre validation.</span>
+          <button onClick={() => setSearch({ onglet: 'entries' })}>Les valider</button>
+        </div>
+      )}
       <nav className="tabs">
         {tabs.map(([key, label]) => (
           <button key={key} className={tab === key ? 'active' : ''} onClick={() => setSearch({ onglet: key })}>

@@ -12,8 +12,27 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string>();
   const [adding, setAdding] = useState<'one' | 'batch'>();
+  const [toReview, setToReview] = useState(false);
+  const [reviewing, setReviewing] = useState<string>();
   const q = query.trim().toLowerCase();
+  const pending = data.entries.filter((e) => e.status === 'pending');
+  const review = async (e: Overview['entries'][number], accept: boolean) => {
+    const name = `${e.archer.firstName} ${e.archer.lastName.toUpperCase()}`;
+    if (!accept && !confirm(`Refuser l'inscription de ${name} au ${departLabel(e.departId)} ? Un email le prévient, et la place va au premier de la liste d'attente.`))
+      return;
+    setReviewing(e.id);
+    setError(undefined);
+    try {
+      await api(`/api/admin/entries/${e.id}/review`, { method: 'POST', body: { accept } });
+      onChange();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setReviewing(undefined);
+    }
+  };
   const rows = data.entries
+    .filter((e) => !toReview || e.status === 'pending')
     .filter((e) => depart === 'all' || e.departId === depart)
     .filter((e) => !q || [e.archer.lastName, e.archer.firstName, e.archer.club, e.archer.licence, e.archer.note, e.archer.comment].some((v) => v.toLowerCase().includes(q)));
   const departLabel = (id: number) => data.departs.find((d) => d.id === id)?.label ?? '';
@@ -65,6 +84,17 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
         />
       )}
       {error && <div className="alert error">{error}</div>}
+      {pending.length > 0 && (
+        <div className="alert warn review-alert">
+          <span>
+            {pending.length === 1 ? '1 inscription arrivée' : `${pending.length} inscriptions arrivées`} près du concours{' '}
+            {pending.length === 1 ? 'attend' : 'attendent'} votre validation.
+          </span>
+          <button className={toReview ? '' : 'secondary'} aria-pressed={toReview} onClick={() => setToReview(!toReview)}>
+            {toReview ? 'Voir toutes les inscriptions' : 'Voir les inscriptions à valider'}
+          </button>
+        </div>
+      )}
       <div className="card table-wrap" style={{ padding: 0 }}>
         <table>
           <thead>
@@ -115,12 +145,24 @@ export function Entries({ data, onChange }: { data: Overview; onChange: () => vo
                   </td>
                   <td>
                     <div className="row-actions">
+                      {e.status === 'pending' && (
+                        <>
+                          <button className="ok small" disabled={reviewing === e.id} onClick={() => review(e, true)}>
+                            Valider
+                          </button>
+                          <button className="danger small" disabled={reviewing === e.id} onClick={() => review(e, false)}>
+                            Refuser
+                          </button>
+                        </>
+                      )}
                       <button className="secondary small" onClick={() => setNoting(e)}>
                         {e.archer.note ? 'Modifier le commentaire' : 'Commenter'}
                       </button>
-                      <button className="danger small" onClick={() => setCancelling(e)}>
-                        Annuler
-                      </button>
+                      {e.status !== 'pending' && (
+                        <button className="danger small" onClick={() => setCancelling(e)}>
+                          Annuler
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

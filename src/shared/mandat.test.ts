@@ -11,11 +11,26 @@ import {
   formatDateRange,
   formatTime,
   mapsUrl,
+  needsReview,
   parisToday,
   placeLabel,
+  reviewStartDay,
   toTimeInput,
   youthRange,
 } from './mandat';
+
+describe('validation manuelle', () => {
+  it('commence N jours avant le premier jour, à l’heure de Paris', () => {
+    expect(reviewStartDay('2027-03-01', 1)).toBe('2027-02-28');
+    expect(reviewStartDay('2027-03-01', 0)).toBe('2027-03-01');
+    expect(reviewStartDay('2027-03-01', null)).toBeNull();
+    expect(reviewStartDay(null, 1)).toBeNull();
+    const c = { startDate: '2027-03-01', reviewDays: 1 };
+    expect(needsReview(c, new Date('2027-02-27T22:59:00Z'))).toBe(false);
+    expect(needsReview(c, new Date('2027-02-27T23:00:00Z'))).toBe(true);
+    expect(needsReview({ ...c, reviewDays: null }, new Date('2027-03-01T10:00:00Z'))).toBe(false);
+  });
+});
 
 describe('mandat', () => {
   it('retire les catégories exclues et donne la tranche jeune', () => {

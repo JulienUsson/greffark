@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { FACE_LABELS, findAgeCategory } from '../../shared/categories';
 import { FREE_METHOD, paymentLabel, type PaymentMethod } from '../../shared/greffe';
 import { parisToday } from '../../shared/mandat';
-import { formatPrice } from '../api';
+import { api, ApiError, formatPrice } from '../api';
 import { Brand } from '../components';
 import { FinanceSummary } from '../greffe/FinanceSummary';
 import { useGreffe, type GreffeArcher, type GreffeData, type GreffeEntry } from '../greffe/store';
@@ -196,7 +196,20 @@ function GreffeRow({
   }, [highlighted]);
   const others = data.entries.filter((e) => e.archerId === archer.id && e.id !== entry.id && e.status === 'confirmed' && !e.paymentMethod);
   const [alsoPay, setAlsoPay] = useState<string[]>([]);
-  const cancelled = entry.status !== 'confirmed';
+  const toReview = entry.status === 'pending';
+  const cancelled = entry.status !== 'confirmed' && !toReview;
+  const [reviewing, setReviewing] = useState(false);
+  const validate = async () => {
+    setReviewing(true);
+    try {
+      await api(`/api/admin/entries/${entry.id}/review`, { method: 'POST', body: { accept: true } });
+      await greffe.sync();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'Pas de réseau : la validation demande une connexion.');
+    } finally {
+      setReviewing(false);
+    }
+  };
   const present = entry.presentAt !== null;
   const methods = [...data.competition.payments, FREE_METHOD.code] as PaymentMethod[];
   const departLabel = (departId: number) => data.departs.find((d) => d.id === departId)?.label ?? '';
@@ -210,6 +223,7 @@ function GreffeRow({
         {otherDepart && <span className="pill offer">{otherDepart}</span>}
         {entry.target && <span className="pill target-pill">Cible {entry.target}</span>}
         {cancelled && <span className="pill warn">Annulé après paiement : à rembourser ?</span>}
+        {toReview && <span className="pill pending">Inscription à valider</span>}
         {archer.ffta && <FftaPill state={archer.ffta.state} />}
         <div className="hint">
           {archer.club} · {archer.licence} · {archer.weapon} {archer.ageCategory} {archer.sex === 'F' ? 'F' : 'H'} · {FACE_LABELS[archer.face]}
@@ -221,7 +235,12 @@ function GreffeRow({
         <button className="secondary small" aria-expanded={checking} onClick={() => setChecking(!checking)}>
           Licence
         </button>
-        {!cancelled && (
+        {toReview && (
+          <button className="ok" disabled={reviewing} onClick={validate}>
+            {reviewing ? 'Validation…' : "Valider l'inscription"}
+          </button>
+        )}
+        {!cancelled && !toReview && (
           <button
             className={present ? 'ok' : 'secondary'}
             aria-pressed={present}
@@ -248,7 +267,8 @@ function GreffeRow({
             </button>
           </span>
         ) : (
-          !cancelled && (
+          !cancelled &&
+          !toReview && (
             <button
               onClick={() => {
                 setAlsoPay(others.map((o) => o.id));
