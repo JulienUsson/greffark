@@ -11,6 +11,7 @@ import {
   type Weapon,
 } from '../../shared/categories';
 import { api, type AdminDepart, type EntryStatus, type LicenceLookup } from '../api';
+import { LicenseeSearch, type LicenseeHit } from './LicenseeSearch';
 
 const empty = {
   licence: '',
@@ -37,10 +38,11 @@ export function AddArcher({ competitionId, departs, onDone }: { competitionId: n
   const [message, setMessage] = useState<{ kind: 'success' | 'error' | 'warn'; text: string }>();
   const [filled, setFilled] = useState(false);
   const [lookup, setLookup] = useState<{ licence: string; kind: 'success' | 'warn'; text: string }>();
+  const [searching, setSearching] = useState(false);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
-  const lookupLicence = async () => {
-    const licence = normalizeLicence(form.licence);
+  const lookupLicence = async (value = form.licence) => {
+    const licence = normalizeLicence(value);
     if (licence.length < 4 || lookup?.licence === licence) return;
     let found: Record<string, LicenceLookup>;
     try {
@@ -131,13 +133,30 @@ export function AddArcher({ competitionId, departs, onDone }: { competitionId: n
               setFilled(false);
               setLookup(undefined);
             }}
-            onBlur={lookupLicence}
+            onBlur={() => lookupLicence()}
           />
+          <button type="button" className="link-button neutral" onClick={() => setSearching(!searching)}>
+            {searching ? 'Fermer la recherche' : 'Retrouver une licence dans la base FFTA'}
+          </button>
         </label>
         <label className="field">
           <span>Nom</span>
           <input type="text" required disabled={filled} value={form.lastName} onChange={(e) => set('lastName', e.target.value)} />
         </label>
+        {searching && (
+          <div className="span-2">
+            <LicenseeSearch
+              competitionId={competitionId}
+              initial={{ q: form.lastName, firstName: form.firstName }}
+              onPick={(hit: LicenseeHit) => {
+                set('licence', hit.licence);
+                setSearching(false);
+                setLookup(undefined);
+                void lookupLicence(hit.licence);
+              }}
+            />
+          </div>
+        )}
         {lookup && (
           <div className={`alert ${lookup.kind} lookup-alert span-2`}>
             <span>{lookup.text}</span>

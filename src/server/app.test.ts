@@ -529,6 +529,41 @@ describe('base des licenciés FFTA', () => {
     expect((await db.select().from(schema.settings))[0]!.licenseesImportedAt).toBeNull();
   });
 
+  it('recherche les licenciés par nom, prénom, club, sexe, catégorie et statut, pour les admins seulement', async () => {
+    const cookie = await adminCookie();
+    const base = deflateSync(
+      Buffer.from(
+        JSON.stringify([
+          { Id: '0011111A', FamilyName: 'LEFÈVRE', GivenName: 'Léa', Gender: 'W', BirthDate: '2012-04-12', CountryName: "Ar'Club Land", Status: 0 },
+          { Id: '0022222B', FamilyName: 'LE FEVRE', GivenName: 'Hugo', Gender: 'M', BirthDate: '1980-02-03', CountryName: 'Archers de Riom', Status: 9 },
+          { Id: '0033333C', FamilyName: 'DELEFEVRE', GivenName: 'Zoé', Gender: 'W', BirthDate: '1955-06-01', CountryName: 'Compagnie de Vichy', Status: 1 },
+          { Id: '0044444D', FamilyName: 'MARTIN', GivenName: 'Léon', Gender: 'M', BirthDate: '2005-01-01', CountryName: "Ar'Club Land", Status: 0 },
+        ]),
+      ),
+    );
+    await app.request('/api/admin/licensees', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: cookie }, body: base });
+    const search = async (params: Record<string, string>) => {
+      const res = await app.request(`/api/admin/licensees/search?${new URLSearchParams(params)}`, { headers: { Cookie: cookie } });
+      expect(res.status).toBe(200);
+      return (await res.json()) as { total: number; results: { licence: string; ageCategory: string; canParticipate: boolean }[] };
+    };
+    expect((await app.request('/api/admin/licensees/search?q=lefevre')).status).toBe(401);
+    const byName = await search({ q: 'lefevre' });
+    expect(byName.total).toBe(3);
+    expect(byName.results.map((r) => r.licence)).toEqual(['0022222B', '0011111A', '0033333C']);
+    expect((await search({ q: 'lefevre', firstName: 'lea' })).results.map((r) => r.licence)).toEqual(['0011111A']);
+    expect((await search({ club: 'arclub land' })).results.map((r) => r.licence)).toEqual(['0011111A', '0044444D']);
+    expect((await search({ q: 'lefevre', sex: 'H' })).results.map((r) => r.licence)).toEqual(['0022222B']);
+    expect((await search({ q: '00333' })).results.map((r) => r.licence)).toEqual(['0033333C']);
+    const s3 = await search({ category: 'S3', competition: String(competitionId) });
+    expect(s3.results.map((r) => [r.licence, r.ageCategory])).toEqual([['0033333C', 'S3']]);
+    expect((await search({ status: 'invalid' })).results.map((r) => [r.licence, r.canParticipate])).toEqual([['0022222B', false]]);
+    const page = await search({ limit: '2', offset: '2' });
+    expect(page.total).toBe(4);
+    expect(page.results).toHaveLength(2);
+    expect((await app.request('/api/admin/licensees/search?category=XYZ', { headers: { Cookie: cookie } })).status).toBe(400);
+  });
+
   it('refuse un fichier qui n’est pas la base FFTA', async () => {
     const res = await app.request('/api/admin/licensees', { method: 'POST', headers: { Cookie: await adminCookie() }, body: '<html></html>' });
     expect(res.status).toBe(400);
@@ -1155,6 +1190,22 @@ describe('placement manuel', () => {
 
 describe('greffe', () => {
   const sync = (cookie: string, ops: unknown[]) => app.request(`${A()}/greffe/sync`, json('POST', { ops }, cookie));
+
+  it('donne pour chaque archer ce que la FFTA connaît de sa licence, une fois la base importée', async () => {
+    await register({ licence: '555001A', lastName: 'Connu' });
+    await register({ licence: '555002B', lastName: 'Inconnu' });
+    const cookie = await adminCookie();
+    const before = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
+    expect(before.archers.every((a: { ffta: unknown }) => a.ffta === null)).toBe(true);
+    const base = deflateSync(
+      Buffer.from(JSON.stringify([{ Id: '555001A', FamilyName: 'CONNU', GivenName: 'Anne', Gender: 'W', BirthDate: '1990-05-06', CountryName: 'Club FFTA', Status: 0 }])),
+    );
+    await app.request('/api/admin/licensees', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: cookie }, body: base });
+    const data = await (await app.request(`${A()}/greffe`, { headers: { Cookie: cookie } })).json();
+    const by = (name: string) => data.archers.find((a: { lastName: string }) => a.lastName === name).ffta;
+    expect(by('Connu')).toMatchObject({ state: 'verified', lastName: 'CONNU', firstName: 'Anne', club: 'Club FFTA', birthYear: 1990 });
+    expect(by('Inconnu')).toEqual({ state: 'unknown' });
+  });
 
   it('pointe, encaisse au tarif de la catégorie et garde la dernière action', async () => {
     const adult = await (await register({ lastName: 'Adulte', departIds: [departIds[0], departIds[1]] })).json();

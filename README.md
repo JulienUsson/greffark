@@ -151,11 +151,14 @@ Ensuite :
 
 - **Formulaire** : la licence et le nom se saisissent en premier ; dès qu'ils correspondent, le prénom, le sexe, le club et la catégorie se complètent. Les champs remplis depuis la base sont verrouillés, un bouton « Corriger » les déverrouille, et la catégorie reste modifiable (surclassement). Dans l'administration, « Ajouter un archer » se complète de la même façon avec la licence seule. La catégorie est calculée pour la saison du concours (qui commence au 1er septembre) à partir de l'année de naissance, avec les mêmes tranches qu'Ianseo.
 - **Inscrits** : chaque licence porte un badge « Licence vérifiée », « Licence inconnue », « Nom différent » ou « Licence non valide » (licence que la FFTA ne signale pas comme valide pour concourir), et la catégorie FFTA quand elle diffère de celle choisie (sauf débutant et découverte).
+- **Recherche des licenciés** (administration seulement) : « Rechercher un licencié » sur la carte de la base, et « Retrouver une licence dans la base FFTA » dans « Ajouter un archer » pour un archer qui n'a pas son numéro. On cherche par nom (accents et espaces ignorés) ou début de licence, et on filtre par prénom, club, sexe, catégorie de la saison et licence valide ou non. « Choisir » reporte la licence dans le formulaire, qui se complète.
+- **Greffe** : chaque archer porte le même badge, et le bouton « Licence » ouvre un encadré avec la licence, le nom, l'année de naissance, le club et la catégorie connus de la FFTA. Il s'ouvre tout seul quand on scanne le QR code de l'archer : on le compare à la licence avec photo qu'il présente (application ou attestation FFTA). La base FFTA ne contient pas de photo, et Greffark n'en stocke pas.
 
 Protection des données :
 
 - seuls la licence, le nom, le prénom, le sexe, l'année de naissance, le club et le statut sont gardés ; la date de naissance complète n'est pas stockée ;
-- la recherche publique ne répond que si la licence **et** le nom correspondent, ne renvoie jamais l'année de naissance, et est limitée à 20 recherches par adresse IP toutes les 10 minutes ;
+- la recherche publique ne répond que si la licence **et** le nom correspondent, ne renvoie jamais l'année de naissance, et est limitée à 20 recherches par adresse IP toutes les 10 minutes ; la recherche par nom, club ou catégorie est réservée aux administrateurs ;
+- les données du greffe (dont l'année de naissance quand la base est importée) restent en cache sur l'appareil du greffe pour le mode hors ligne : se déconnecter de l'administration à la fin du concours sur un appareil partagé ;
 - la base est commune à tous les concours ; « Supprimer la base » l'efface à tout moment, et elle est effacée quand le dernier concours en cours est archivé.
 
 Le fichier est confié par la FFTA aux organisateurs pour Ianseo : vérifier que les conditions de l'espace dirigeant permettent cet usage avant de l'importer.

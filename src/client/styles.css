@@ -2318,6 +2318,10 @@ button.chip {
   margin-right: 8px;
 }
 
+.greffe-row .who .pill {
+  margin-right: 6px;
+}
+
 .greffe-row .actions {
   display: flex;
   flex-wrap: wrap;
@@ -2428,4 +2432,80 @@ button.chip {
   .greffe-row .actions {
     justify-content: flex-start;
   }
+}
+
+.licensee-search-box {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+
+.licensee-search-box > button {
+  justify-self: start;
+}
+
+.licensee-search {
+  display: grid;
+  gap: 10px;
+}
+
+.search-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px 12px;
+}
+
+.search-filters .field {
+  margin: 0;
+}
+
+.search-meta {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.licensee-search td code {
+  font-size: 0.95rem;
+}
+
+.licensee-search .row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.link-button.neutral {
+  color: var(--accent);
+  justify-self: start;
+  align-self: flex-start;
+  font-size: 0.9rem;
+}
+
+.licence-check {
+  grid-column: 1 / -1;
+  border: 2px solid var(--gold);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 12px 16px;
+}
+
+.licence-check p {
+  margin: 0 0 8px;
+}
+
+.licence-check dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.licence-check dt {
+  color: var(--muted);
+}
+
+.licence-check dd {
+  margin: 0;
+  font-weight: 600;
 }

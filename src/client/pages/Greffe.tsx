@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { FACE_LABELS } from '../../shared/categories';
+import { FACE_LABELS, findAgeCategory } from '../../shared/categories';
 import { FREE_METHOD, paymentLabel, type PaymentMethod } from '../../shared/greffe';
 import { parisToday } from '../../shared/mandat';
 import { formatPrice } from '../api';
@@ -172,6 +172,10 @@ type Greffe = ReturnType<typeof useGreffe>;
 
 function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeData; entry: GreffeEntry; archer: GreffeArcher; highlighted: boolean; greffe: Greffe }) {
   const [paying, setPaying] = useState(false);
+  const [checking, setChecking] = useState(highlighted);
+  useEffect(() => {
+    if (highlighted) setChecking(true);
+  }, [highlighted]);
   const others = data.entries.filter((e) => e.archerId === archer.id && e.id !== entry.id && e.status === 'confirmed' && !e.paymentMethod);
   const [alsoPay, setAlsoPay] = useState<string[]>([]);
   const cancelled = entry.status !== 'confirmed';
@@ -187,6 +191,7 @@ function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeD
         </strong>
         {entry.target && <span className="pill target-pill">Cible {entry.target}</span>}
         {cancelled && <span className="pill warn">Annulé après paiement : à rembourser ?</span>}
+        {archer.ffta && <FftaPill state={archer.ffta.state} />}
         <div className="hint">
           {archer.club} · {archer.licence} · {archer.weapon} {archer.ageCategory} {archer.sex === 'F' ? 'F' : 'H'} · {FACE_LABELS[archer.face]}
         </div>
@@ -194,6 +199,9 @@ function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeD
         {archer.note && <div className="archer-note">{archer.note}</div>}
       </div>
       <div className="actions">
+        <button className="secondary small" aria-expanded={checking} onClick={() => setChecking(!checking)}>
+          Licence
+        </button>
         {!cancelled && (
           <button className={present ? 'ok' : 'secondary'} aria-pressed={present} onClick={() => greffe.setPresent(entry.id, !present)}>
             {present ? '✓ Présent' : 'Pointer présent'}
@@ -205,7 +213,7 @@ function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeD
               Payé {formatPrice(entry.paidAmount)} · {paymentLabel(entry.paymentMethod)}
             </span>
             <button
-              className="ghost small"
+              className="link-button neutral"
               onClick={() => {
                 if (confirm(`Annuler le paiement de ${archer.firstName} ${archer.lastName} pour ce départ ?`)) greffe.unpay(entry.id);
               }}
@@ -226,6 +234,7 @@ function GreffeRow({ data, entry, archer, highlighted, greffe }: { data: GreffeD
           )
         )}
       </div>
+      {checking && <LicenceCheckPanel archer={archer} />}
       {paying && !entry.paymentMethod && (
         <div className="pay-panel">
           {others.length > 0 && (
@@ -349,5 +358,55 @@ export function GreffeScan() {
       )}
       {state === 'unknown' && <div className="alert error">Ce QR code ne correspond à aucune inscription : elle a peut-être été supprimée.</div>}
     </main>
+  );
+}
+
+const FFTA_PILLS: Record<NonNullable<GreffeArcher['ffta']>['state'], [string, string]> = {
+  verified: ['ok', 'Licence vérifiée'],
+  name: ['warn', 'Nom différent à la FFTA'],
+  unknown: ['warn', 'Licence inconnue de la FFTA'],
+  status: ['warn', 'Licence non valide'],
+};
+
+function FftaPill({ state }: { state: NonNullable<GreffeArcher['ffta']>['state'] }) {
+  const [kind, label] = FFTA_PILLS[state];
+  return <span className={`pill ${kind}`}>{label}</span>;
+}
+
+function LicenceCheckPanel({ archer }: { archer: GreffeArcher }) {
+  const f = archer.ffta;
+  const category = (code: string | null | undefined) => (code ? (findAgeCategory(code)?.label ?? code) : '—');
+  return (
+    <div className="licence-check">
+      <p>
+        Demandez la licence avec photo (appli ou attestation FFTA, ou carte) et vérifiez que la photo correspond à la personne, puis ces informations :
+      </p>
+      <dl>
+        <dt>N° de licence</dt>
+        <dd>
+          <code>{archer.licence}</code>
+        </dd>
+        <dt>Nom</dt>
+        <dd>
+          {(f?.lastName ?? archer.lastName).toUpperCase()} {f?.firstName ?? archer.firstName}
+          {f?.state === 'name' && <span className="hint"> (inscrit comme {archer.lastName.toUpperCase()} {archer.firstName})</span>}
+        </dd>
+        {f?.birthYear ? (
+          <>
+            <dt>Année de naissance</dt>
+            <dd>{f.birthYear}</dd>
+          </>
+        ) : null}
+        <dt>Club</dt>
+        <dd>{f?.club ?? archer.club}</dd>
+        <dt>Catégorie</dt>
+        <dd>
+          {category(archer.ageCategory)}
+          {f?.category && <span className="hint"> (FFTA : {category(f.category)})</span>}
+        </dd>
+        <dt>Statut FFTA</dt>
+        <dd>{f ? <FftaPill state={f.state} /> : <span className="hint">base FFTA non importée</span>}</dd>
+      </dl>
+    </div>
   );
 }

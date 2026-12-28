@@ -20,6 +20,16 @@ export function ageCategoryFor(birthYear: number, season: number): string {
   return AGE_LIMITS.find(([, max]) => age <= max)?.[0] ?? 'S3';
 }
 
+export const AGE_CODES = [...AGE_LIMITS.map(([code]) => code), 'S3'];
+
+export function birthYearRange(category: string, season: number): { min?: number; max?: number } | null {
+  const index = AGE_CODES.indexOf(category);
+  if (index < 0) return null;
+  const maxAge = AGE_LIMITS[index]?.[1];
+  const minAge = index === 0 ? undefined : AGE_LIMITS[index - 1]![1] + 1;
+  return { ...(maxAge === undefined ? {} : { min: season - maxAge }), ...(minAge === undefined ? {} : { max: season - minAge }) };
+}
+
 export function normalizeName(name: string): string {
   return name
     .normalize('NFD')
