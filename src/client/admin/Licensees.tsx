@@ -55,6 +55,16 @@ export function Licensees() {
           <>
             <strong>{base.data!.count.toLocaleString('fr-FR')} licenciés</strong>, importés {age(imported)}. Commune à tous les concours : le formulaire
             d'inscription se complète à partir de la licence et du nom, et la liste des inscrits signale les licences à contrôler.
+            {base.data!.corrected ? (
+              <>
+                {' '}
+                <strong>
+                  {base.data!.corrected} nom{base.data!.corrected > 1 ? 's' : ''} d'inscrit{base.data!.corrected > 1 ? 's' : ''} corrigé
+                  {base.data!.corrected > 1 ? 's' : ''}
+                </strong>{' '}
+                avec l'orthographe de la FFTA.
+              </>
+            ) : null}
           </>
         ) : (
           <>
