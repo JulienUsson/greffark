@@ -920,7 +920,15 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
       for (let i = 0; i < rows.length; i += 1000) await tx.insert(licensees).values(rows.slice(i, i + 1000));
       await tx.update(settings).set({ licenseesImportedAt: importedAt }).where(eq(settings.id, 1));
     });
-    return c.json({ count: rows.length, importedAt });
+    const registered = await db
+      .select({ id: archers.id, lastName: archers.lastName, official: licensees.lastName })
+      .from(archers)
+      .innerJoin(competitions, eq(competitions.id, archers.competitionId))
+      .innerJoin(licensees, eq(licensees.licence, archers.licence))
+      .where(isNull(competitions.archivedAt));
+    const corrections = registered.filter((a) => a.lastName !== a.official && closeName(a.lastName, a.official));
+    for (const a of corrections) await db.update(archers).set({ lastName: a.official }).where(eq(archers.id, a.id));
+    return c.json({ count: rows.length, importedAt, corrected: corrections.length });
   });
 
   app.delete('/api/admin/licensees', async (c) => {
@@ -965,13 +973,22 @@ export function createApp({ db, mailer, config, backups }: { db: Db; mailer: Mai
     c.json({ restored: await restoreFrom(await storedBackup(c.req.param('name'))) }),
   );
 
+  const officialName = async (licence: string, lastName: string) => {
+    const [licensee] = await db
+      .select({ lastName: licensees.lastName })
+      .from(licensees)
+      .where(eq(licensees.licence, normalizeLicence(licence)));
+    return licensee && closeName(lastName, licensee.lastName) ? licensee.lastName : lastName;
+  };
+
   const adminRegister = async (competition: Competition, body: z.infer<typeof adminRegistrationSchema>) => {
     const [existing] = await db
       .select()
       .from(archers)
       .where(and(eq(archers.competitionId, competition.id), eq(archers.licence, normalizeLicence(body.licence))));
+    const lastName = existing ? body.lastName : await officialName(body.licence, body.lastName);
     const archer = await db.transaction(async (tx) => {
-      const target = existing ?? (await createArcher(tx, competition, body));
+      const target = existing ?? (await createArcher(tx, competition, { ...body, lastName }));
       if (existing && body.note)
         await tx
           .update(archers)

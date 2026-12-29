@@ -13,6 +13,7 @@ import {
   type Weapon,
 } from '../../shared/categories';
 import { allowedCategories, competitionSubtitle, formatDate } from '../../shared/mandat';
+import { normalizeName } from '../../shared/licence';
 import { api, ApiError, formatPrice, type LicenceLookup, type MyRegistration, type PublicData } from '../api';
 import { Brand, DepartFills, FaceBadge, useAsync } from '../components';
 import { History } from './History';
@@ -112,6 +113,7 @@ export function Register() {
     try {
       const found = await api<LicenceLookup>('/api/licence-lookup', { method: 'POST', body: { licence: a.licence, lastName: a.lastName, competition: slug } });
       const label = found.ageCategory ? findAgeCategory(found.ageCategory)?.label : undefined;
+      const corrected = normalizeName(a.lastName) !== normalizeName(found.lastName) ? ` Nom corrigé en ${found.lastName}.` : '';
       update(a.key, (current) => ({
         lastName: found.lastName,
         firstName: found.firstName || current.firstName,
@@ -125,8 +127,11 @@ export function Register() {
             ? found.ageCategory
             : current.ageCategory,
         lookup: found.canParticipate
-          ? { kind: 'success', text: `Licence trouvée : nom, prénom, sexe et club complétés depuis la base FFTA${label ? `, catégorie ${label}` : ''}.` }
-          : { kind: 'warn', text: 'Licence trouvée, mais la FFTA ne la signale pas comme valide pour concourir : vérifiez-la auprès du club.' },
+          ? {
+              kind: 'success',
+              text: `Licence trouvée : nom, prénom, sexe et club complétés depuis la base FFTA${label ? `, catégorie ${label}` : ''}.${corrected}`,
+            }
+          : { kind: 'warn', text: `Licence trouvée, mais la FFTA ne la signale pas comme valide pour concourir : vérifiez-la auprès du club.${corrected}` },
       }));
     } catch (err) {
       update(a.key, {

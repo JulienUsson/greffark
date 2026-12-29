@@ -45,7 +45,7 @@ export type PublicEntries = { departs: { id: number; label: string; day: string;
 
 export type LicenceLookup = { lastName: string; firstName: string; sex: 'F' | 'H'; club: string; ageCategory: string | null; canParticipate: boolean };
 
-export type LicenseesStatus = { count: number; importedAt: string | null };
+export type LicenseesStatus = { count: number; importedAt: string | null; corrected?: number };
 
 export type Schedule = { day: string; greffe: string; warmup: string; results: string; finish: string; rhythm: string };
 

@@ -618,6 +618,23 @@ describe('base des licenciés FFTA', () => {
     expect((await refused.json()).error).toMatch(/ne correspond pas à ce nom/);
   });
 
+  it('corrige les noms proches des archers ajoutés par l’administration ou déjà inscrits', async () => {
+    const cookie = await adminCookie();
+    await register({ licence: '777001A', lastName: 'Le Febvre', ageCategory: 'U18', sex: 'F' });
+    await register({ licence: '777002B', lastName: 'Dupont' });
+    const imported = await (await upload(cookie)).json();
+    expect(imported.corrected).toBe(1);
+    const names = async () => Object.fromEntries((await db.select().from(schema.archers)).map((a) => [a.licence, a.lastName]));
+    expect(await names()).toMatchObject({ '777001A': 'LEFÈVRE', '777002B': 'Dupont' });
+    await db.delete(schema.archers).where(eq(schema.archers.licence, '777002B'));
+    const res = await app.request(
+      `${A()}/registrations`,
+      json('POST', { ...registration({ licence: '777002B', lastName: 'durant' }), departIds: [departIds[0]], sendEmail: false }, cookie),
+    );
+    expect(res.status).toBe(201);
+    expect((await names())['777002B']).toBe('DURAND');
+  });
+
   it('limite le nombre de recherches par adresse', async () => {
     await upload(await adminCookie());
     for (let i = 0; i < 20; i++) expect((await lookup({ licence: '777001A', lastName: 'Inconnu' })).status).toBe(404);
